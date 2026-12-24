@@ -69,7 +69,8 @@ impl FlushTag {
         }
     }
 
-    fn index(self) -> usize {
+    /// Array index of this tag in [`DeviceCounters::flushes_by_tag`].
+    pub fn index(self) -> usize {
         match self {
             FlushTag::Data => 0,
             FlushTag::Commit => 1,
@@ -156,16 +157,29 @@ pub struct MemDevice {
     counters: DeviceCounters,
 }
 
+impl PartialEq for MemDevice {
+    /// Images compare equal when their raw bytes match; counters are ignored.
+    fn eq(&self, other: &Self) -> bool {
+        self.data == other.data
+    }
+}
+
+impl Eq for MemDevice {}
+
 impl MemDevice {
     /// Create a zero-filled device with `block_count` blocks.
     pub fn new(block_count: u64) -> Result<Self> {
         let bytes = usize::try_from(block_count)
             .ok()
             .and_then(|b| b.checked_mul(BLOCK_SIZE))
-            .ok_or_else(|| Error::OutOfRange(format!("device of {block_count} blocks too large")))?;
-        let data = Vec::try_from(vec![0u8; bytes])
-            .map_err(|_| Error::OutOfRange(format!("cannot allocate device of {block_count} blocks")))?;
-        Ok(Self { data, counters: DeviceCounters::default() })
+            .ok_or_else(|| {
+                Error::OutOfRange(format!("device of {block_count} blocks too large"))
+            })?;
+        let data = vec![0u8; bytes];
+        Ok(Self {
+            data,
+            counters: DeviceCounters::default(),
+        })
     }
 
     /// Wrap existing bytes as a device. Length must be a nonzero multiple of the block size.
@@ -176,7 +190,10 @@ impl MemDevice {
                 data.len()
             )));
         }
-        Ok(Self { data, counters: DeviceCounters::default() })
+        Ok(Self {
+            data,
+            counters: DeviceCounters::default(),
+        })
     }
 
     /// Borrow the raw image bytes.
@@ -247,7 +264,9 @@ impl FileDevice {
     /// Create (or truncate) a raw image file of `block_count` blocks.
     pub fn create(path: &Path, block_count: u64) -> Result<Self> {
         if block_count == 0 {
-            return Err(Error::OutOfRange("image must have at least one block".into()));
+            return Err(Error::OutOfRange(
+                "image must have at least one block".into(),
+            ));
         }
         let size = block_count
             .checked_mul(BLOCK_SIZE as u64)
@@ -260,7 +279,12 @@ impl FileDevice {
             .open(path)?;
         file.set_len(size)?;
         file.sync_all()?;
-        Ok(Self { file, block_count, writable: true, counters: DeviceCounters::default() })
+        Ok(Self {
+            file,
+            block_count,
+            writable: true,
+            counters: DeviceCounters::default(),
+        })
     }
 
     /// Open an existing image file. `writable = false` gives read-only device semantics.
@@ -272,7 +296,12 @@ impl FileDevice {
                 "image length {len} is not a positive multiple of {BLOCK_SIZE}"
             )));
         }
-        Ok(Self { file, block_count: len / BLOCK_SIZE as u64, writable, counters: DeviceCounters::default() })
+        Ok(Self {
+            file,
+            block_count: len / BLOCK_SIZE as u64,
+            writable,
+            counters: DeviceCounters::default(),
+        })
     }
 }
 
@@ -323,7 +352,11 @@ pub struct TracingDevice<D: BlockDevice> {
 
 impl<D: BlockDevice> TracingDevice<D> {
     pub fn new(inner: D, echo: bool) -> Self {
-        Self { inner, trace: Vec::new(), echo }
+        Self {
+            inner,
+            trace: Vec::new(),
+            echo,
+        }
     }
 
     pub fn into_inner(self) -> D {
@@ -380,8 +413,14 @@ mod tests {
         assert_eq!(dev.block_count(), 8);
         assert_eq!(dev.block_size(), 4096);
         let mut buf = [0u8; BLOCK_SIZE];
-        assert!(matches!(dev.read_block(8, &mut buf), Err(Error::OutOfRange(_))));
-        assert!(matches!(dev.write_block(99, &[0u8; BLOCK_SIZE]), Err(Error::OutOfRange(_))));
+        assert!(matches!(
+            dev.read_block(8, &mut buf),
+            Err(Error::OutOfRange(_))
+        ));
+        assert!(matches!(
+            dev.write_block(99, &[0u8; BLOCK_SIZE]),
+            Err(Error::OutOfRange(_))
+        ));
     }
 
     #[test]
@@ -449,7 +488,10 @@ mod tests {
             let mut r = [0u8; BLOCK_SIZE];
             ro.read_block(7, &mut r).unwrap();
             assert_eq!(r[4095], 0xCD);
-            assert!(matches!(ro.write_block(0, &[0u8; BLOCK_SIZE]), Err(Error::Io(_))));
+            assert!(matches!(
+                ro.write_block(0, &[0u8; BLOCK_SIZE]),
+                Err(Error::Io(_))
+            ));
             // Flush on a read-only device is a no-op, not an error.
             ro.flush(FlushTag::Manual).unwrap();
         }

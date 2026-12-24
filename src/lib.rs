@@ -26,15 +26,26 @@
 #![forbid(unsafe_code)]
 
 pub mod alloc;
+pub mod bench;
 pub mod cache;
+pub mod cli;
 pub mod codec;
+pub mod crash;
 pub mod crc32c;
 pub mod device;
 pub mod dir;
 pub mod error;
 pub mod format;
+pub mod fs;
+pub mod fsck;
 pub mod inode;
+pub mod inspect;
+pub mod journal;
 pub mod meta;
+pub mod stats;
+pub mod txn;
+pub mod util;
+pub mod workload;
 
 pub use device::{Block, BlockDevice, BLOCK_SIZE};
 pub use error::{Error, Result};

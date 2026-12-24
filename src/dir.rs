@@ -98,10 +98,19 @@ pub fn parse_dir_block(block: &Block) -> Result<Vec<DirEntry>> {
             if name_len != 0 || ftype != 0 {
                 return Err(bad("free record has non-zero name_len or type"));
             }
-            if block[off + DIR_HEADER_LEN..off + rec_len].iter().any(|&b| b != 0) {
+            if block[off + DIR_HEADER_LEN..off + rec_len]
+                .iter()
+                .any(|&b| b != 0)
+            {
                 return Err(bad("free record has non-zero payload"));
             }
-            out.push(DirEntry { ino, ftype, name: String::new(), offset: off, rec_len });
+            out.push(DirEntry {
+                ino,
+                ftype,
+                name: String::new(),
+                offset: off,
+                rec_len,
+            });
         } else {
             if name_len == 0 || name_len > MAX_NAME_LEN {
                 return Err(bad("invalid name_len"));
@@ -119,10 +128,19 @@ pub fn parse_dir_block(block: &Block) -> Result<Vec<DirEntry>> {
             let name = std::str::from_utf8(name_bytes)
                 .map_err(|_| bad("name is not valid UTF-8"))?
                 .to_string();
-            if block[off + DIR_HEADER_LEN + name_len..off + rec_len].iter().any(|&b| b != 0) {
+            if block[off + DIR_HEADER_LEN + name_len..off + rec_len]
+                .iter()
+                .any(|&b| b != 0)
+            {
                 return Err(bad("non-zero padding after name"));
             }
-            out.push(DirEntry { ino, ftype, name, offset: off, rec_len });
+            out.push(DirEntry {
+                ino,
+                ftype,
+                name,
+                offset: off,
+                rec_len,
+            });
         }
         off += rec_len;
     }
@@ -187,7 +205,8 @@ pub fn insert_entry_in_block(
     let mut off = 0usize;
     while off < block.len() {
         let rec_len = get_u16(block, off + 4)
-            .ok_or_else(|| Error::Corrupt("directory block truncated".into()))? as usize;
+            .ok_or_else(|| Error::Corrupt("directory block truncated".into()))?
+            as usize;
         let e_ino = get_u32(block, off).unwrap_or(0);
         let nlen = block[off + 6] as usize;
         if rec_len < DIR_MIN_REC_LEN || rec_len % 4 != 0 || off + rec_len > block.len() {
@@ -202,7 +221,8 @@ pub fn insert_entry_in_block(
     let mut off = 0usize;
     while off < block.len() {
         let rec_len = get_u16(block, off + 4)
-            .ok_or_else(|| Error::Corrupt("directory block truncated".into()))? as usize;
+            .ok_or_else(|| Error::Corrupt("directory block truncated".into()))?
+            as usize;
         let e_ino = get_u32(block, off).unwrap_or(0);
         if e_ino == 0 {
             if rec_len >= needed {
@@ -321,9 +341,18 @@ mod tests {
     #[test]
     fn insert_find_remove_cycle() {
         let mut b = build_initial_dir_block(1, 1);
-        assert_eq!(insert_entry_in_block(&mut b, "a", 2, FT_FILE).unwrap(), InsertResult::Inserted);
-        assert_eq!(insert_entry_in_block(&mut b, "a", 3, FT_FILE), Err(Error::Exists));
-        assert_eq!(insert_entry_in_block(&mut b, ".", 3, FT_FILE), Err(Error::InvalidName));
+        assert_eq!(
+            insert_entry_in_block(&mut b, "a", 2, FT_FILE).unwrap(),
+            InsertResult::Inserted
+        );
+        assert_eq!(
+            insert_entry_in_block(&mut b, "a", 3, FT_FILE),
+            Err(Error::Exists)
+        );
+        assert_eq!(
+            insert_entry_in_block(&mut b, ".", 3, FT_FILE),
+            Err(Error::InvalidName)
+        );
         let e = parse_dir_block(&b).unwrap();
         assert_eq!(find_entry(&e, "a").unwrap().ino, 2);
         // Remove the middle entry: merged into ".".
@@ -341,7 +370,10 @@ mod tests {
         assert_eq!(e2[2].ino, 0);
         assert_eq!(e2[2].rec_len, BLOCK_SIZE - 36);
         // Insert again into merged space; name fits.
-        assert_eq!(insert_entry_in_block(&mut b2, "b", 9, FT_DIR).unwrap(), InsertResult::Inserted);
+        assert_eq!(
+            insert_entry_in_block(&mut b2, "b", 9, FT_DIR).unwrap(),
+            InsertResult::Inserted
+        );
         let e3 = parse_dir_block(&b2).unwrap();
         assert_eq!(find_entry(&e3, "b").unwrap().ino, 9);
         assert_eq!(find_entry(&e3, "b").unwrap().ftype, FT_DIR);
@@ -355,7 +387,10 @@ mod tests {
         assert_eq!(e.len(), 1);
         assert_eq!(e[0].ino, 0);
         assert_eq!(e[0].rec_len, BLOCK_SIZE);
-        assert_eq!(insert_entry_from_full_free(&mut b, "second", 6), Ok(InsertResult::Inserted));
+        assert_eq!(
+            insert_entry_from_full_free(&mut b, "second", 6),
+            Ok(InsertResult::Inserted)
+        );
         let e = parse_dir_block(&b).unwrap();
         assert_eq!(find_entry(&e, "second").unwrap().ino, 6);
     }
@@ -384,7 +419,10 @@ mod tests {
             assert!(remove_entry_from_block(&mut b, &name).unwrap());
         }
         let _ = parse_dir_block(&b).unwrap();
-        assert_eq!(insert_entry_in_block(&mut b, "zzz", 7, FT_FILE).unwrap(), InsertResult::Inserted);
+        assert_eq!(
+            insert_entry_in_block(&mut b, "zzz", 7, FT_FILE).unwrap(),
+            InsertResult::Inserted
+        );
         let _ = parse_dir_block(&b).unwrap();
     }
 

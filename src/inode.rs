@@ -27,8 +27,9 @@ pub const SINGLE_INDIRECT_BLOCKS: u64 = INDIRECT_PTRS as u64;
 /// Blocks addressable through the double-indirect pointer.
 pub const DOUBLE_INDIRECT_BLOCKS: u64 = (INDIRECT_PTRS as u64) * (INDIRECT_PTRS as u64);
 /// Maximum logical blocks in one file.
-pub const MAX_LOGICAL_BLOCKS: u64 = NDIRECT as u64 + SINGLE_INDIRECT_BLOCKS + DOUBLE_INDIRECT_BLOCKS;
-/// Maximum file size in bytes (4,298,411,008).
+pub const MAX_LOGICAL_BLOCKS: u64 =
+    NDIRECT as u64 + SINGLE_INDIRECT_BLOCKS + DOUBLE_INDIRECT_BLOCKS;
+/// Maximum file size in bytes (4,299,210,752).
 pub const MAX_FILE_SIZE: u64 = MAX_LOGICAL_BLOCKS * BLOCK_SIZE as u64;
 
 const OFF_MAGIC: usize = 0;
@@ -89,7 +90,11 @@ impl Inode {
 
     /// Fresh directory inode.
     pub fn new_dir(now: u64, generation: u64) -> Self {
-        Self { itype: TYPE_DIR, mode: 0o755, ..Self::new_file(now, generation) }
+        Self {
+            itype: TYPE_DIR,
+            mode: 0o755,
+            ..Self::new_file(now, generation)
+        }
     }
 
     pub fn is_dir(&self) -> bool {
@@ -132,7 +137,10 @@ impl Inode {
     /// Decode a 256-byte slot. Returns `Ok(None)` for an all-zero (free) slot.
     pub fn decode(slot: &[u8]) -> Result<Option<Self>> {
         if slot.len() != INODE_SIZE {
-            return Err(Error::Corrupt(format!("inode slot is {} bytes", slot.len())));
+            return Err(Error::Corrupt(format!(
+                "inode slot is {} bytes",
+                slot.len()
+            )));
         }
         if slot.iter().all(|&b| b == 0) {
             return Ok(None);

@@ -147,29 +147,38 @@ valid ones. Silent repair of inconsistent *home* metadata is out of scope for re
 ## D12 — Crash harness: record-and-replay with explicit persistence models
 
 **Decision.** A `RecordingDevice` records every write with its data and every flush with its
-tag. Crash simulation replays a prefix of the log into a fresh in-memory device under a
-persistence model:
+tag. Crash simulation replays a prefix of the log into a fresh in-memory device under one of
+four explicit models:
 
-- `ordered_prefix(cut)`: all writes before the last flush in the prefix are durable; of the
-  writes after that flush, exactly those before `cut` are durable (models a device that does
-  not reorder writes but may lose a suffix of its write-back cache).
-- `torn(cut, len)`: as above, and the last durable write is truncated to `len` bytes.
-- `reordered(seed)`: of the writes after the last flush, a pseudorandom subset is durable and
-  the last write is torn (models arbitrary reordering / partial persistence).
+- `ordered_prefix(cut)`: all writes with op index `< cut` are durable in issue order.
+- `ordered_suffix_loss(cut, keep)`: writes before the last completed flush before `cut` are
+  durable; of the unflushed writes that follow, the first `keep` are durable.
+- `torn(op, bytes)`: all earlier writes are durable and the write at `op` is torn after
+  `bytes` bytes (a flush at `op` simply did not complete).
+- `reordered(cut, seed)`: writes before the last completed flush are durable; unflushed writes
+  are shuffled and each kept with probability 1/2 using a seeded PRNG.
 
 **Consequences.** No reliance on the host page cache or real crashes; every case is
-reproducible from a seed and an op index. The model is an *assumption* about devices, stated in
-`persistence-guarantees.md`; real devices may behave worse (e.g. lying flushes).
+reproducible from a model, an op index, byte length or seed. A clean run yields per-transaction
+snapshots; recovery → `fsck` → exact metadata and referenceable file-data comparison is the
+oracle. The model is an *assumption* about devices, stated in `persistence-guarantees.md`; real
+devices may behave worse (e.g. lying flushes).
 
-## D13 — Superblock backup is checked, never silently used to overwrite the primary
+## D13 — Superblock backup is mirrored, checked, and never silently promoted
 
-**Decision.** Format writes the superblock at block 0 and at `total_blocks - 1`. Mount uses
-the primary only. `fsck` validates both and reports a mismatch or a corrupt primary. There is
-no automatic superblock repair in v1.
+**Decision.** Format writes the superblock at block 0 and at `total_blocks - 1`. Post-format
+mutations to block 0 (`next_generation`) are journaled together with the identical backup
+bytes at `total_blocks - 1`, so on a clean image the two copies are byte-identical. Mount uses
+the primary only. `fsck` and `inspect` validate both and report a mismatch or a corrupt
+primary. There is no automatic superblock overwrite/promotion in v1. When the primary is
+invalid, mount may use a valid backup **only as a read-only layout hint** to locate a pending
+committed journal record whose replay can restore block 0; if no such replay exists, the
+original primary error is returned.
 
-**Consequences.** A torn primary superblock is reported, not hidden. Formatting is assumed to
-complete atomically (not crash-tested). If the primary is corrupted, a future repair tool must
-be an explicit, tested operation.
+**Consequences.** A torn primary superblock checkpoint write is recoverable through the
+journal (explicitly crash-tested), while a genuinely corrupted primary with no pending journal
+work is reported rather than hidden. Formatting itself is assumed to complete atomically (not
+crash-tested).
 
 ## D14 — On-disk format versioning
 
@@ -190,3 +199,30 @@ one transaction get distinct generations.
 **Decision.** Every tool and test creates its own image inside temporary directories. No
 component opens a block device path other than regular files, and tests assert that paths are
 files they created. Documentation states this policy explicitly.
+
+## D17 — Two journal-superblock slots, conservative selection
+
+**Context.** A single journal superblock at `journal_start` is written during every journal
+reset. A torn reset write could make the journal unreadable even though a valid committed
+transaction is present.
+
+**Decision.** Keep two identical JSB slots (`journal_start + 0` and `+ 1`), write both before
+the `JournalReset` flush, and select the valid slot with the *lower* `last_committed_seq` when
+both decode. One torn or stale slot is tolerated and repaired by the next recovery; both
+invalid is a hard error.
+
+**Alternatives.** A single JSB plus superblock fallback (still leaves the journal log
+unlocatable after a torn reset); alternating slots without conservative selection (risks
+skipping a committed transaction if a stale slot survives).
+
+**Consequences.** Two extra metadata blocks per journal reset and a small extra read on mount;
+torn JSB writes are covered by the crash matrix.
+
+## D18 — Cache holds only dirty data blocks
+
+**Decision.** Metadata in a transaction lives in the overlay; post-checkpoint metadata is
+installed into the cache as clean. Only file data blocks are ever dirty in the cache.
+
+**Consequences.** Cache eviction can never lose uncheckpointed metadata, and crash guarantees
+are independent of cache capacity or eviction policy. Cache benchmarks therefore measure
+policy effects on hit rate and data writeback frequency, not durability.

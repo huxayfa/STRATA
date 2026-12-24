@@ -81,7 +81,7 @@ against published check vectors.
 | 6 | Journal engine | `src/journal.rs` | descriptor/data/commit record encoding, scan, replay, reset |
 | 7 | Mount & recovery | `src/fs.rs` (`Fs::open`), `src/journal.rs` (`recover`) | validation, replay, clean unmount |
 | 8 | Consistency checker | `src/fsck.rs` | offline structural validation, classification of findings |
-| 9 | Instrumentation | `src/stats.rs`, `src/device.rs` | device counters, cache stats, flush tags, op recording |
+| 9 | Instrumentation | `src/stats.rs`, `src/device.rs`, `src/cli.rs` | device counters, cache stats, flush tags, op recording, CLI parsing, tracing |
 
 ## 4. Core interfaces
 
@@ -164,17 +164,28 @@ device.
 
 ### 4.6 Journal engine
 
-Physical redo journal in a fixed region. Per transaction the journal holds: descriptor
-block(s) listing the home LBAs of the journaled metadata blocks, the new contents of those
-blocks, and a commit block with a transaction CRC over every descriptor and data block. The
-transaction is **committed** exactly when the commit block's flush succeeds.
+Physical redo journal in a fixed region. The first two blocks of the journal region are
+identical **journal superblock (JSB) slots** (slot A at `journal_start`, slot B at
+`journal_start + 1`). The log starts at relative block `LOG_START_DEFAULT = 2`.
+Per transaction the journal holds: descriptor block(s) listing the home LBAs of the journaled
+metadata blocks, the new contents of those blocks, and a commit block with a transaction CRC
+over every descriptor and data block. The transaction is **committed** exactly when the commit
+block's flush succeeds. Both JSB slots are written on format, on journal reset and on recovery;
+if one slot is torn, the other remains valid. When both slots are valid but disagree, readers
+choose the slot with the *lower* `last_committed_seq` (replaying an already-checkpointed
+transaction is idempotent; skipping a committed one is not). Both slots invalid is a hard
+`Error::JournalCorrupt`.
 
 ### 4.7 Mount and recovery
 
-`Fs::open(device, options)` performs: superblock validation (primary; backup is checked by fsck),
-layout validation, journal superblock validation, journal replay (if any complete valid
-transactions are present), journal reset, cache creation. Recovery never guesses: an invalid or
-incomplete record ends the scan.
+`Fs::open(device, options)` performs: primary superblock and layout validation, journal
+superblock validation (dual slots), journal replay (if any complete valid transactions are
+present), journal reset, cache creation. Recovery never guesses: an invalid or incomplete record
+ends the scan. If the primary superblock is invalid, mount **does not** substitute the backup;
+when replay is enabled and the backup superblock is valid, it is used only as a read-only hint
+to locate the journal and replay pending committed records (which may restore block 0). If
+nothing valid can be replayed, the original primary error is returned. Offline `fsck` and
+`inspect` always validate both superblocks and report mismatch/corruption explicitly.
 
 ### 4.8 Consistency checker
 
@@ -200,9 +211,11 @@ block 1                 reserved (zero)
 block_bitmap_start ..   block allocation bitmap   (1 bit per block, LSB first)
 inode_bitmap_start ..   inode allocation bitmap   (1 bit per inode)
 inode_table_start ..    inode table               (16 inodes x 256 B per block)
-journal_start ..        journal superblock + log  (descriptor/data/commit records)
+journal_start           journal superblock slot A
+journal_start + 1       journal superblock slot B
+journal_start + 2 ..    journal log (descriptor/data/commit records)
 data_start .. total-2   file data, indirect blocks, directory blocks (allocatable)
-block total_blocks-1    backup superblock
+block total_blocks-1    backup superblock (byte-identical mirror of block 0)
 ```
 
 Exact byte offsets are specified in [`on-disk-format.md`](on-disk-format.md).
@@ -217,9 +230,13 @@ Commit protocol for transaction `T` with overlay `O`:
 2. **Journal write**: append descriptor(s) + journaled metadata copies + commit block at the
    start of the journal log; `flush(Commit)` — **commit point**.
 3. **Checkpoint**: write every overlay block to its home location; `flush(Checkpoint)`.
-4. **Journal reset**: write journal superblock with `seq_start = T+1`, `log_start = 1`;
-   `flush(JournalReset)`.
+4. **Journal reset**: write both journal superblock slots with `seq_start = T+1`,
+   `log_start = 2`; `flush(JournalReset)`.
 5. Install overlay blocks into the cache as clean; transaction becomes idle.
+
+`Superblock::next_generation` is the only post-format superblock field mutation. It is
+journaled in the same overlay as the rest of the transaction, and the backup superblock
+(`total_blocks - 1`) is mirrored with the same bytes so `fsck` can detect divergence.
 
 Semantics of an API return:
 
@@ -319,21 +336,22 @@ formatting itself.
 
 ## 11. Error handling
 
-Single `Error` enum: `Io`, `Corrupt(&'static str detail message + block)`, `InvalidSuperblock`,
+Single `Error` enum (`src/error.rs`): `Io`, `Corrupt`, `InvalidSuperblock`,
 `UnsupportedVersion`, `OutOfRange`, `NoSpace`, `NoInodes`, `NotFound`, `Exists`, `NotEmpty`,
-`NotDir`, `IsDir`, `InvalidName`, `NameTooLong`, `JournalFull`, `JournalCorrupt`,
-`NotJournaled`, `WouldBlock`, `Unsupported`. All integer arithmetic on untrusted on-disk values
-uses checked operations and explicit range checks. The library never panics on malformed input;
-unit tests feed malformed structures through every parser.
+`NotDir`, `IsDir`, `InvalidName`, `NameTooLong`, `FileTooLarge`, `JournalFull`,
+`JournalCorrupt`, `CommittedNotCheckpointed`, `InvalidArgument`, `Unsupported`. All integer
+arithmetic on untrusted on-disk values uses checked operations and explicit range checks. The
+library forbids `unsafe` and uses `.expect()` only in tests; unit tests feed malformed
+structures through every parser.
 
 ## 12. Verification strategy
 
 - Unit tests per module (codecs, CRC vectors, bitmap, cache policies, journal records).
 - Integration tests through the public `Fs` API (namespace, data, limits, errors).
 - Malformed-image test corpus (truncation, bad CRC, overlapping regions, hostile inode fields).
-- Deterministic crash-injection matrix: every device operation as a crash point × persistence
-  models (`ordered_prefix` with all cuts, `torn` tail, `reordered` subsets) → recover → fsck →
-  compare with expected committed snapshot.
+- Deterministic crash-injection matrix: every device operation as a crash point × four
+  persistence models (`ordered_prefix`, `ordered_suffix_loss`, `torn`, `reordered`) → recover →
+  fsck → compare with expected committed snapshot; plus repeated-crash continuation tests.
 - Benchmarks on the emulator (fast, deterministic, *not* a hardware prediction) and on a
   file-backed image with real `fsync` (host filesystem and drive dependent).
 - CI: fmt, clippy (`-D warnings`), build, test, crash smoke.

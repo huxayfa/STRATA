@@ -21,7 +21,9 @@ pub struct Overlay {
 
 impl Overlay {
     pub fn new() -> Self {
-        Self { blocks: BTreeMap::new() }
+        Self {
+            blocks: BTreeMap::new(),
+        }
     }
 
     /// Number of metadata blocks modified by this transaction.
@@ -52,7 +54,7 @@ impl Overlay {
 /// Metadata block access used by allocator, inode and directory layers.
 pub trait MetaIo {
     /// Read the current (transaction-visible) content of metadata block `lba`.
-    fn read_meta(&mut self, lba: u32) -> Result<Box<Block>>;
+    fn read_meta(&mut self, lba: u32) -> Result<Block>;
     /// Stage new content for metadata block `lba` in the current transaction.
     fn write_meta(&mut self, lba: u32, data: &Block) -> Result<()>;
 }
@@ -64,16 +66,34 @@ pub struct MetaCtx<'a, D: BlockDevice> {
 }
 
 impl<D: BlockDevice> MetaIo for MetaCtx<'_, D> {
-    fn read_meta(&mut self, lba: u32) -> Result<Box<Block>> {
+    fn read_meta(&mut self, lba: u32) -> Result<Block> {
         if let Some(b) = self.overlay.get(lba) {
-            return Ok(Box::new(*b));
+            return Ok(*b);
         }
-        self.cache.read_block(lba as u64).map(Box::new)
+        self.cache.read_block(lba as u64)
     }
 
     fn write_meta(&mut self, lba: u32, data: &Block) -> Result<()> {
         self.overlay.put(lba, data);
         Ok(())
+    }
+}
+
+/// Direct device-backed [`MetaIo`] used only by the formatter, which writes
+/// metadata straight to the device without a cache or transaction.
+pub struct DirectMeta<'a, D: BlockDevice> {
+    pub dev: &'a mut D,
+}
+
+impl<D: BlockDevice> MetaIo for DirectMeta<'_, D> {
+    fn read_meta(&mut self, lba: u32) -> Result<Block> {
+        let mut blk = [0u8; BLOCK_SIZE];
+        self.dev.read_block(u64::from(lba), &mut blk)?;
+        Ok(blk)
+    }
+
+    fn write_meta(&mut self, lba: u32, data: &Block) -> Result<()> {
+        self.dev.write_block(u64::from(lba), data)
     }
 }
 

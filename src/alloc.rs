@@ -152,9 +152,21 @@ fn alloc_in_range<M: MetaIo>(
 pub fn alloc_block<M: MetaIo>(io: &mut M, layout: &Layout, hint: &mut u64) -> Result<Option<u64>> {
     let (lo, hi) = (layout.data_start, layout.data_end);
     let cur = if *hint >= lo && *hint < hi { *hint } else { lo };
-    let found = match alloc_in_range(io, layout.block_bitmap_start, layout.block_bitmap_blocks, cur, hi)? {
+    let found = match alloc_in_range(
+        io,
+        layout.block_bitmap_start,
+        layout.block_bitmap_blocks,
+        cur,
+        hi,
+    )? {
         Some(b) => Some(b),
-        None => alloc_in_range(io, layout.block_bitmap_start, layout.block_bitmap_blocks, lo, cur)?,
+        None => alloc_in_range(
+            io,
+            layout.block_bitmap_start,
+            layout.block_bitmap_blocks,
+            lo,
+            cur,
+        )?,
     };
     if let Some(b) = found {
         *hint = if b + 1 < hi { b + 1 } else { lo };
@@ -190,7 +202,11 @@ pub fn count_free_data_blocks<M: MetaIo>(io: &mut M, layout: &Layout) -> Result<
         let bm_idx = pos / BITS_PER_BLOCK;
         let block_base = bm_idx * BITS_PER_BLOCK;
         let range_end = layout.data_end.min(block_base + BITS_PER_BLOCK);
-        let lba = lba_for_bit(layout.block_bitmap_start, block_base, layout.block_bitmap_blocks)?;
+        let lba = lba_for_bit(
+            layout.block_bitmap_start,
+            block_base,
+            layout.block_bitmap_blocks,
+        )?;
         let bm = io.read_meta(lba)?;
         allocated += count_ones_in_range(
             &bm,
@@ -206,7 +222,11 @@ pub fn count_free_data_blocks<M: MetaIo>(io: &mut M, layout: &Layout) -> Result<
 pub fn count_allocated_blocks<M: MetaIo>(io: &mut M, layout: &Layout) -> Result<u64> {
     let mut n = 0u64;
     for bm_idx in 0..layout.block_bitmap_blocks {
-        let lba = lba_for_bit(layout.block_bitmap_start, bm_idx * BITS_PER_BLOCK, layout.block_bitmap_blocks)?;
+        let lba = lba_for_bit(
+            layout.block_bitmap_start,
+            bm_idx * BITS_PER_BLOCK,
+            layout.block_bitmap_blocks,
+        )?;
         let bm = io.read_meta(lba)?;
         let base = bm_idx * BITS_PER_BLOCK;
         let end = layout.total_blocks.min(base + BITS_PER_BLOCK);
@@ -243,9 +263,21 @@ pub fn alloc_inode<M: MetaIo>(io: &mut M, layout: &Layout, hint: &mut u64) -> Re
     let lo = 1u64;
     let hi = layout.inode_count;
     let cur = if *hint >= lo && *hint < hi { *hint } else { lo };
-    let found = match alloc_in_range(io, layout.inode_bitmap_start, layout.inode_bitmap_blocks, cur, hi)? {
+    let found = match alloc_in_range(
+        io,
+        layout.inode_bitmap_start,
+        layout.inode_bitmap_blocks,
+        cur,
+        hi,
+    )? {
         Some(i) => Some(i),
-        None => alloc_in_range(io, layout.inode_bitmap_start, layout.inode_bitmap_blocks, lo, cur)?,
+        None => alloc_in_range(
+            io,
+            layout.inode_bitmap_start,
+            layout.inode_bitmap_blocks,
+            lo,
+            cur,
+        )?,
     };
     if let Some(i) = found {
         *hint = if i + 1 < hi { i + 1 } else { lo };
@@ -258,7 +290,9 @@ pub fn alloc_inode<M: MetaIo>(io: &mut M, layout: &Layout, hint: &mut u64) -> Re
 /// Free inode `ino` (inode 0 and out-of-range inodes are rejected).
 pub fn free_inode<M: MetaIo>(io: &mut M, layout: &Layout, ino: u64) -> Result<()> {
     if ino < 1 || ino >= layout.inode_count {
-        return Err(Error::Corrupt(format!("attempt to free invalid inode {ino}")));
+        return Err(Error::Corrupt(format!(
+            "attempt to free invalid inode {ino}"
+        )));
     }
     let lba = inode_bitmap_lba(layout, ino)?;
     let mut bm = io.read_meta(lba)?;
@@ -274,7 +308,11 @@ pub fn free_inode<M: MetaIo>(io: &mut M, layout: &Layout, ino: u64) -> Result<()
 pub fn count_free_inodes<M: MetaIo>(io: &mut M, layout: &Layout) -> Result<u64> {
     let mut allocated = 0u64;
     for bm_idx in 0..layout.inode_bitmap_blocks {
-        let lba = lba_for_bit(layout.inode_bitmap_start, bm_idx * BITS_PER_BLOCK, layout.inode_bitmap_blocks)?;
+        let lba = lba_for_bit(
+            layout.inode_bitmap_start,
+            bm_idx * BITS_PER_BLOCK,
+            layout.inode_bitmap_blocks,
+        )?;
         let bm = io.read_meta(lba)?;
         let base = bm_idx * BITS_PER_BLOCK;
         let a = if bm_idx == 0 { 1 } else { 0 };
@@ -300,20 +338,24 @@ mod tests {
 
     impl TestIo {
         fn new() -> Self {
-            Self { blocks: BTreeMap::new(), reads: 0, writes: 0 }
+            Self {
+                blocks: BTreeMap::new(),
+                reads: 0,
+                writes: 0,
+            }
         }
     }
 
     impl MetaIo for TestIo {
-        fn read_meta(&mut self, lba: u32) -> Result<Box<Block>> {
+        fn read_meta(&mut self, lba: u32) -> Result<Block> {
             self.reads += 1;
             if let Some(b) = self.blocks.get(&lba) {
-                return Ok(Box::new(*b));
+                return Ok(*b);
             }
             if lba as u64 >= 1024 {
                 return Err(Error::OutOfRange(format!("test io: lba {lba}")));
             }
-            Ok(Box::new([0u8; BLOCK_SIZE]))
+            Ok([0u8; BLOCK_SIZE])
         }
 
         fn write_meta(&mut self, lba: u32, data: &Block) -> Result<()> {
@@ -339,7 +381,10 @@ mod tests {
     #[test]
     fn alloc_free_roundtrip_and_hint() {
         let (layout, mut io) = fixture();
-        assert_eq!(count_free_data_blocks(&mut io, &layout).unwrap(), layout.data_blocks());
+        assert_eq!(
+            count_free_data_blocks(&mut io, &layout).unwrap(),
+            layout.data_blocks()
+        );
         assert_eq!(layout.data_start, 76);
         let mut hint = 0;
         let a = alloc_block(&mut io, &layout, &mut hint).unwrap().unwrap();
@@ -347,7 +392,10 @@ mod tests {
         let b = alloc_block(&mut io, &layout, &mut hint).unwrap().unwrap();
         assert_eq!(b, layout.data_start + 1);
         assert!(block_allocated(&mut io, &layout, a).unwrap());
-        assert_eq!(count_free_data_blocks(&mut io, &layout).unwrap(), layout.data_blocks() - 2);
+        assert_eq!(
+            count_free_data_blocks(&mut io, &layout).unwrap(),
+            layout.data_blocks() - 2
+        );
         // Freeing a block and allocating again reuses it.
         free_block(&mut io, &layout, a).unwrap();
         assert!(!block_allocated(&mut io, &layout, a).unwrap());
@@ -359,10 +407,19 @@ mod tests {
         assert_eq!(d, a);
         // Freeing the reallocated block works once; a second free is rejected.
         free_block(&mut io, &layout, d).unwrap();
-        assert!(matches!(free_block(&mut io, &layout, a), Err(Error::Corrupt(_))));
+        assert!(matches!(
+            free_block(&mut io, &layout, a),
+            Err(Error::Corrupt(_))
+        ));
         // Freeing metadata is rejected.
-        assert!(matches!(free_block(&mut io, &layout, 0), Err(Error::Corrupt(_))));
-        assert!(matches!(free_block(&mut io, &layout, layout.backup_sb), Err(Error::Corrupt(_))));
+        assert!(matches!(
+            free_block(&mut io, &layout, 0),
+            Err(Error::Corrupt(_))
+        ));
+        assert!(matches!(
+            free_block(&mut io, &layout, layout.backup_sb),
+            Err(Error::Corrupt(_))
+        ));
     }
 
     #[test]
@@ -385,14 +442,20 @@ mod tests {
         for b in &got {
             free_block(&mut io, &layout, *b).unwrap();
         }
-        assert_eq!(count_free_data_blocks(&mut io, &layout).unwrap(), layout.data_blocks());
+        assert_eq!(
+            count_free_data_blocks(&mut io, &layout).unwrap(),
+            layout.data_blocks()
+        );
     }
 
     #[test]
     fn inode_allocation_respects_bounds_and_wrap() {
         let (layout, mut io) = fixture();
         assert_eq!(layout.inode_count, 128);
-        assert_eq!(count_free_inodes(&mut io, &layout).unwrap(), layout.inode_count - 1);
+        assert_eq!(
+            count_free_inodes(&mut io, &layout).unwrap(),
+            layout.inode_count - 1
+        );
         let mut hint = 0;
         let a = alloc_inode(&mut io, &layout, &mut hint).unwrap().unwrap();
         assert_eq!(a, 1, "inode 0 is reserved and must never be allocated");
@@ -408,15 +471,30 @@ mod tests {
         assert_eq!(count_free_inodes(&mut io, &layout).unwrap(), 0);
         assert!(alloc_inode(&mut io, &layout, &mut i).unwrap().is_none());
         // Inode 0 and out-of-range inodes are never allocated.
-        assert!(alloc_in_range(&mut io, layout.inode_bitmap_start, layout.inode_bitmap_blocks, 0, 1)
-            .unwrap()
-            .is_none());
-        assert!(matches!(free_inode(&mut io, &layout, 0), Err(Error::Corrupt(_))));
-        assert!(matches!(free_inode(&mut io, &layout, layout.inode_count), Err(Error::Corrupt(_))));
+        assert!(alloc_in_range(
+            &mut io,
+            layout.inode_bitmap_start,
+            layout.inode_bitmap_blocks,
+            0,
+            1
+        )
+        .unwrap()
+        .is_none());
+        assert!(matches!(
+            free_inode(&mut io, &layout, 0),
+            Err(Error::Corrupt(_))
+        ));
+        assert!(matches!(
+            free_inode(&mut io, &layout, layout.inode_count),
+            Err(Error::Corrupt(_))
+        ));
         // Inode 1 was reallocated by the wrap-around scan; freeing works once.
         assert!(inode_allocated(&mut io, &layout, 1).unwrap());
         free_inode(&mut io, &layout, 1).unwrap();
-        assert!(matches!(free_inode(&mut io, &layout, 1), Err(Error::Corrupt(_))));
+        assert!(matches!(
+            free_inode(&mut io, &layout, 1),
+            Err(Error::Corrupt(_))
+        ));
     }
 
     #[test]

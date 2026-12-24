@@ -49,6 +49,8 @@ pub enum Error {
     /// the commit point). The change is durable in the journal and will be
     /// completed by recovery on the next mount.
     CommittedNotCheckpointed(String),
+    /// A caller-supplied argument (workload name, option, path form) is invalid.
+    InvalidArgument(String),
 }
 
 impl fmt::Display for Error {
@@ -70,13 +72,17 @@ impl fmt::Display for Error {
             Error::NameTooLong => write!(f, "name too long"),
             Error::FileTooLarge => write!(f, "file too large"),
             Error::JournalFull { needed, capacity } => {
-                write!(f, "journal too small: transaction needs {needed} blocks, capacity {capacity}")
+                write!(
+                    f,
+                    "journal too small: transaction needs {needed} blocks, capacity {capacity}"
+                )
             }
             Error::JournalCorrupt(m) => write!(f, "corrupt journal: {m}"),
             Error::Unsupported(m) => write!(f, "unsupported: {m}"),
             Error::CommittedNotCheckpointed(m) => {
                 write!(f, "transaction committed but not checkpointed: {m}")
             }
+            Error::InvalidArgument(m) => write!(f, "invalid argument: {m}"),
         }
     }
 }
@@ -95,9 +101,12 @@ mod tests {
 
     #[test]
     fn error_display_and_source() {
-        let e = Error::JournalFull { needed: 10, capacity: 8 };
+        let e = Error::JournalFull {
+            needed: 10,
+            capacity: 8,
+        };
         assert!(e.to_string().contains("needs 10 blocks"));
-        let io: Error = std::io::Error::new(std::io::ErrorKind::Other, "boom").into();
+        let io: Error = std::io::Error::other("boom").into();
         assert!(io.to_string().contains("boom"));
         // Error implements std::error::Error
         let dyn_err: &dyn std::error::Error = &Error::NotFound;

@@ -188,14 +188,18 @@ pub fn plan_superblock(opts: &FormatOptions) -> Result<Superblock> {
         return Err(Error::OutOfRange("inode count too small".into()));
     }
     if inode_count > 16_777_216 {
-        return Err(Error::OutOfRange(format!("inode count {inode_count} exceeds limit")));
+        return Err(Error::OutOfRange(format!(
+            "inode count {inode_count} exceeds limit"
+        )));
     }
     let journal_blocks = match opts.journal_blocks {
         Some(j) => j,
         None => (total / 16).clamp(32, 2048),
     };
     if journal_blocks < 8 {
-        return Err(Error::OutOfRange(format!("journal of {journal_blocks} blocks is too small (min 8)")));
+        return Err(Error::OutOfRange(format!(
+            "journal of {journal_blocks} blocks is too small (min 8)"
+        )));
     }
 
     let block_bitmap_blocks = blocks_for_bits(total);
@@ -216,7 +220,7 @@ pub fn plan_superblock(opts: &FormatOptions) -> Result<Superblock> {
         .checked_add(journal_blocks)
         .ok_or_else(|| Error::OutOfRange("layout overflow".into()))?;
     // Need at least 8 allocatable data blocks plus the backup superblock.
-    if data_start.checked_add(9).is_none_or(|end| end > total) {
+    if data_start.checked_add(9).map_or(true, |end| end > total) {
         return Err(Error::OutOfRange(format!(
             "image too small for metadata: data would start at block {data_start} of {total}"
         )));
@@ -290,11 +294,13 @@ impl Superblock {
         if buf[0..8] != FS_MAGIC {
             return Err(Error::InvalidSuperblock("bad superblock magic".into()));
         }
-        let version = get_u32(buf, OFF_VERSION).ok_or_else(|| Error::InvalidSuperblock("short block".into()))?;
+        let version = get_u32(buf, OFF_VERSION)
+            .ok_or_else(|| Error::InvalidSuperblock("short block".into()))?;
         if version != FORMAT_VERSION {
             return Err(Error::UnsupportedVersion(version));
         }
-        let stored_crc = get_u32(buf, OFF_CRC).ok_or_else(|| Error::InvalidSuperblock("short block".into()))?;
+        let stored_crc =
+            get_u32(buf, OFF_CRC).ok_or_else(|| Error::InvalidSuperblock("short block".into()))?;
         let actual_crc = crate::crc32c::crc32c(&buf[..OFF_CRC]);
         if stored_crc != actual_crc {
             return Err(Error::InvalidSuperblock(format!(
@@ -302,22 +308,30 @@ impl Superblock {
             )));
         }
         if !is_zero_range(buf, OFF_NEXT_GENERATION + 8, OFF_RESERVED_END) {
-            return Err(Error::InvalidSuperblock("reserved superblock bytes are not zero".into()));
+            return Err(Error::InvalidSuperblock(
+                "reserved superblock bytes are not zero".into(),
+            ));
         }
         let g = |off: usize| -> Result<u64> {
             get_u64(buf, off).ok_or_else(|| Error::InvalidSuperblock("truncated field".into()))
         };
         let label_bytes = &buf[OFF_LABEL..OFF_LABEL + LABEL_LEN];
-        let nul = label_bytes.iter().position(|&b| b == 0).unwrap_or(LABEL_LEN);
+        let nul = label_bytes
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(LABEL_LEN);
         if label_bytes[nul..].iter().any(|&b| b != 0) {
-            return Err(Error::InvalidSuperblock("label has non-zero bytes after NUL".into()));
+            return Err(Error::InvalidSuperblock(
+                "label has non-zero bytes after NUL".into(),
+            ));
         }
         let label = std::str::from_utf8(&label_bytes[..nul])
             .map_err(|_| Error::InvalidSuperblock("label is not valid UTF-8".into()))?
             .to_string();
         let mut uuid = [0u8; 16];
         uuid.copy_from_slice(&buf[OFF_UUID..OFF_UUID + 16]);
-        let block_size = get_u32(buf, OFF_BLOCK_SIZE).ok_or_else(|| Error::InvalidSuperblock("short block".into()))?;
+        let block_size = get_u32(buf, OFF_BLOCK_SIZE)
+            .ok_or_else(|| Error::InvalidSuperblock("short block".into()))?;
         Ok(Superblock {
             version,
             block_size,
@@ -364,23 +378,40 @@ impl Superblock {
             )));
         }
         let total = self.total_blocks;
-        if total < MIN_TOTAL_BLOCKS || total > MAX_TOTAL_BLOCKS {
-            return Err(Error::InvalidSuperblock(format!("total_blocks {total} out of range")));
+        if !(MIN_TOTAL_BLOCKS..=MAX_TOTAL_BLOCKS).contains(&total) {
+            return Err(Error::InvalidSuperblock(format!(
+                "total_blocks {total} out of range"
+            )));
         }
         if self.inode_size != INODE_SIZE as u64 {
-            return Err(Error::InvalidSuperblock(format!("unsupported inode size {}", self.inode_size)));
+            return Err(Error::InvalidSuperblock(format!(
+                "unsupported inode size {}",
+                self.inode_size
+            )));
         }
         if self.root_ino != ROOT_INO {
-            return Err(Error::InvalidSuperblock(format!("root inode must be {ROOT_INO}, found {}", self.root_ino)));
+            return Err(Error::InvalidSuperblock(format!(
+                "root inode must be {ROOT_INO}, found {}",
+                self.root_ino
+            )));
         }
         if self.next_generation == 0 {
-            return Err(Error::InvalidSuperblock("next_generation must be non-zero".into()));
+            return Err(Error::InvalidSuperblock(
+                "next_generation must be non-zero".into(),
+            ));
         }
-        if self.inode_count < 32 || self.inode_count % (BLOCK_SIZE as u64 / INODE_SIZE as u64) != 0 {
-            return Err(Error::InvalidSuperblock(format!("invalid inode count {}", self.inode_count)));
+        if self.inode_count < 32 || self.inode_count % (BLOCK_SIZE as u64 / INODE_SIZE as u64) != 0
+        {
+            return Err(Error::InvalidSuperblock(format!(
+                "invalid inode count {}",
+                self.inode_count
+            )));
         }
         if self.inode_count > 16_777_216 {
-            return Err(Error::InvalidSuperblock(format!("inode count {} exceeds limit", self.inode_count)));
+            return Err(Error::InvalidSuperblock(format!(
+                "inode count {} exceeds limit",
+                self.inode_count
+            )));
         }
         let bad = |m: &str| Error::InvalidSuperblock(m.to_string());
         if self.block_bitmap_start != RESERVED_BLOCK + 1 {
@@ -392,7 +423,9 @@ impl Superblock {
         if self.inode_bitmap_blocks != blocks_for_bits(self.inode_count) {
             return Err(bad("inode bitmap size does not match inode count"));
         }
-        if self.inode_table_blocks.checked_mul(BLOCK_SIZE as u64) != self.inode_count.checked_mul(INODE_SIZE as u64) {
+        if self.inode_table_blocks.checked_mul(BLOCK_SIZE as u64)
+            != self.inode_count.checked_mul(INODE_SIZE as u64)
+        {
             return Err(bad("inode table size does not match inode count"));
         }
         let inode_bitmap_start = self
@@ -430,7 +463,7 @@ impl Superblock {
         let data_end = backup_sb;
         if data_start
             .checked_add(8)
-            .is_none_or(|min_end| min_end > data_end)
+            .map_or(true, |min_end| min_end > data_end)
         {
             return Err(bad("data region is too small or layout exceeds device"));
         }
@@ -482,7 +515,10 @@ mod tests {
         assert_eq!(layout.block_bitmap_start, 2);
         assert_eq!(layout.backup_sb, 1023);
         assert_eq!(layout.data_end, 1023);
-        assert_eq!(layout.data_start, layout.journal_start + layout.journal_blocks);
+        assert_eq!(
+            layout.data_start,
+            layout.journal_start + layout.journal_blocks
+        );
         assert!(layout.is_data_block(layout.data_start));
         assert!(!layout.is_data_block(layout.data_end));
         assert!(layout.is_fixed_metadata(1023));
@@ -510,7 +546,11 @@ mod tests {
 
     #[test]
     fn rejects_impossible_geometries() {
-        assert!(plan_superblock(&FormatOptions { total_blocks: 100, ..opts() }).is_err());
+        assert!(plan_superblock(&FormatOptions {
+            total_blocks: 100,
+            ..opts()
+        })
+        .is_err());
         let mut o = opts();
         o.journal_blocks = Some(4);
         assert!(plan_superblock(&o).is_err());
@@ -532,7 +572,10 @@ mod tests {
 
         let mut b = good;
         b[0] ^= 1;
-        assert!(matches!(Superblock::decode(&b), Err(Error::InvalidSuperblock(_))));
+        assert!(matches!(
+            Superblock::decode(&b),
+            Err(Error::InvalidSuperblock(_))
+        ));
 
         let mut b = good;
         put_u32(&mut b, OFF_VERSION, 2);
@@ -543,13 +586,19 @@ mod tests {
 
         let mut b = good;
         b[100] ^= 0xFF;
-        assert!(matches!(Superblock::decode(&b), Err(Error::InvalidSuperblock(_))));
+        assert!(matches!(
+            Superblock::decode(&b),
+            Err(Error::InvalidSuperblock(_))
+        ));
 
         let mut b = good;
         b[200] = 1;
         let crc = crate::crc32c::crc32c(&b[..OFF_CRC]);
         put_u32(&mut b, OFF_CRC, crc);
-        assert!(matches!(Superblock::decode(&b), Err(Error::InvalidSuperblock(_))));
+        assert!(matches!(
+            Superblock::decode(&b),
+            Err(Error::InvalidSuperblock(_))
+        ));
 
         assert!(Superblock::decode(&good[..100]).is_err());
     }
@@ -605,12 +654,18 @@ mod tests {
         b[OFF_LABEL] = 0xFF;
         let crc = crate::crc32c::crc32c(&b[..OFF_CRC]);
         put_u32(&mut b, OFF_CRC, crc);
-        assert!(matches!(Superblock::decode(&b), Err(Error::InvalidSuperblock(_))));
+        assert!(matches!(
+            Superblock::decode(&b),
+            Err(Error::InvalidSuperblock(_))
+        ));
         // Non-zero byte after NUL.
         let mut b = sb.encode();
         b[OFF_LABEL + 20] = b'x';
         let crc = crate::crc32c::crc32c(&b[..OFF_CRC]);
         put_u32(&mut b, OFF_CRC, crc);
-        assert!(matches!(Superblock::decode(&b), Err(Error::InvalidSuperblock(_))));
+        assert!(matches!(
+            Superblock::decode(&b),
+            Err(Error::InvalidSuperblock(_))
+        ));
     }
 }

@@ -44,7 +44,7 @@ impl CachePolicy {
 }
 
 /// Counters describing cache behavior. Correctness never depends on these.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CacheStats {
     /// Reads served from the cache.
     pub hits: u64,
@@ -124,7 +124,9 @@ impl<D: BlockDevice> BlockCache<D> {
     /// Create a cache with capacity `cap_blocks` (must be > 0) over `dev`.
     pub fn new(dev: D, cap_blocks: usize, policy: CachePolicy) -> Result<Self> {
         if cap_blocks == 0 {
-            return Err(Error::OutOfRange("cache capacity must be at least one block".into()));
+            return Err(Error::OutOfRange(
+                "cache capacity must be at least one block".into(),
+            ));
         }
         Ok(Self {
             dev,
@@ -250,7 +252,9 @@ impl<D: BlockDevice> BlockCache<D> {
         let idx;
         if self.len == self.cap {
             let victim = match self.policy {
-                CachePolicy::Lru | CachePolicy::Fifo => self.head.expect("non-empty cache has a head"),
+                CachePolicy::Lru | CachePolicy::Fifo => {
+                    self.head.expect("non-empty cache has a head")
+                }
                 CachePolicy::Clock => self.clock_pick(),
             };
             let old_lba = self.slots[victim].lba;
@@ -439,7 +443,7 @@ mod tests {
         let a = blk(1);
         c.write_block(5, &a, false).unwrap();
         assert_eq!(c.read_block(5).unwrap(), a);
-        let s = c.stats().clone();
+        let s = *c.stats();
         assert_eq!(s.misses, 1); // write-allocate
         assert_eq!(s.hits, 1);
         assert_eq!(s.writes, 1);
