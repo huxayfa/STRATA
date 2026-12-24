@@ -1,0 +1,18 @@
+flowchart TB
+    subgraph image["STRATA image: total_blocks × 4096 bytes (little-endian)"]
+        direction TB
+        B0["block 0<br/>primary superblock (CRC32C)"]
+        B1["block 1<br/>reserved (zero)"]
+        BBM["block_bitmap_start ..<br/>block allocation bitmap<br/>1 bit/block, LSB first"]
+        IBM["inode_bitmap_start ..<br/>inode allocation bitmap<br/>1 bit/inode"]
+        IT["inode_table_start ..<br/>inode table<br/>16 × 256 B per block (CRC32C per inode)"]
+        subgraph JOURNAL["journal_start .. + journal_blocks - 1"]
+            direction TB
+            J0["+0  JSB slot A (CRC32C)"]
+            J1["+1  JSB slot B (CRC32C)"]
+            LOG["+2 .. log records<br/>descriptor(s) → metadata copies → commit (txn_crc)"]
+        end
+        DATA["data_start .. total_blocks - 2<br/>allocatable: file data, directory blocks,<br/>single/double indirect blocks (no checksums)"]
+        BACK["block total_blocks - 1<br/>backup superblock<br/>(byte-identical mirror of block 0)"]
+    end
+    B0 --> B1 --> BBM --> IBM --> IT --> JOURNAL --> DATA --> BACK

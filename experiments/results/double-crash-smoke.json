@@ -1,0 +1,3 @@
+{
+  "experiment": "double_crash", "workload": "smoke", "cut1": 66, "cut2": 20, "outcome": {"model": "ordered_prefix", "description": "prefix(cut=20)", "expected_snapshot": 1, "fsck_errors": 0, "passed": true, "failure": null}
+}

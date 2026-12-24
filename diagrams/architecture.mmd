@@ -1,0 +1,38 @@
+flowchart TB
+    CLI["CLI / tools / bench<br/>strata · strata-crash · strata-bench"]
+    API["Filesystem API<br/>src/fs.rs · src/txn.rs"]
+    OFF["Online check<br/>src/inspect.rs"]
+    FSCK["Offline consistency checker<br/>src/fsck.rs (read-only)"]
+    TXN["Transaction manager<br/>src/txn.rs · src/meta.rs (overlay)"]
+    ALLOC["Allocator<br/>src/alloc.rs (bitmaps)"]
+    DIR["Directory / Inode codecs<br/>src/dir.rs · src/inode.rs"]
+    JRN["Physical redo journal<br/>src/journal.rs (dual JSB slots)"]
+    CACHE["Block cache<br/>src/cache.rs (LRU/FIFO/CLOCK)"]
+    DEV["BlockDevice trait<br/>src/device.rs"]
+    MEM["MemDevice<br/>(tests, crash harness, mem bench)"]
+    FILE["FileDevice<br/>(disposable image, sync_data)"]
+    REC["RecordingDevice / TracingDevice<br/>(op log, STRATA_TRACE)"]
+    CRASH["Crash harness<br/>src/crash.rs · src/workload.rs"]
+    BENCH["Benchmark harness<br/>src/bench.rs · src/stats.rs"]
+
+    CLI --> API
+    CLI --> OFF
+    CLI --> FSCK
+    CLI --> CRASH
+    CLI --> BENCH
+    CRASH --> DEV
+    API --> TXN
+    API --> ALLOC
+    API --> DIR
+    API --> CACHE
+    TXN --> JRN
+    TXN --> DEV
+    ALLOC --> TXN
+    DIR --> TXN
+    CACHE --> DEV
+    JRN --> DEV
+    DEV --> MEM
+    DEV --> FILE
+    DEV --> REC
+    REC --> CRASH
+    REC --> DEV

@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: fmt, clippy, build, test, crash smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy (deny warnings)
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Build all targets
+        run: cargo build --all-targets
+      - name: Unit and integration tests
+        run: cargo test
+      - name: Deterministic crash smoke
+        run: target/debug/strata-crash run --workload smoke
+      - name: Repeated-crash continuation
+        run: target/debug/strata-crash double-crash --workload smoke --cut1 66 --cut2 20
+      - name: Benchmark tool smoke (in-memory)
+        run: target/debug/strata-bench run --workload write_seq_4k --iterations 8

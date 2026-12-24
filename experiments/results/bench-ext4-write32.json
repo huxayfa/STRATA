@@ -1,0 +1,11 @@
+{
+  "workload": "write_seq_4k", "description": "sequential 4096-byte writes to a growing file", "target": "file:/tmp/opencode/strata-ext-disk.img",
+  "config": {"total_blocks": 2048, "cache_blocks": 64, "policy": "lru", "warm": false, "iterations": 32, "seed": 1515852340},
+  "environment": {"os": "linux", "arch": "x86_64", "pointer_bits": 64, "logical_cpus": 8, "build": "release", "crate_version": "0.1.0", "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)", "timestamp_secs": 1798100432},
+  "latency_ns": {"count": 32, "min": 367674, "mean": 479930.125000, "p50": 485929.000000, "p90": 531136.700000, "p99": 569293.190000, "max": 579229},
+  "elapsed_ns": 15366289, "total_bytes": 131072, "ops_per_sec": 2082.480682, "payload_mib_per_sec": 8.134690,
+  "device": {"reads": 0, "writes": 328, "flushes": 128, "bytes_read": 0, "bytes_written": 1343488, "flushes_by_tag": {"data": 32, "commit": 32, "checkpoint": 32, "journal_reset": 32, "sync": 0, "unmount": 0, "manual": 0}},
+  "cache": {"hits": 262, "misses": 32, "hit_rate": 0.891156, "evictions": 0, "dirty_evictions": 0, "flush_calls": 32, "blocks_written_by_flush": 32, "writes": 32},
+  "txn": {"committed": 32, "aborted": 0, "blocks_journaled": 84, "blocks_checkpointed": 84, "journal_full": 0, "checkpoint_retries": 0},
+  "fsck_ok": true, "fsck_summary": "fsck: clean (0 error(s), 0 warning(s), 0 info; 3 inode(s), 35 data block(s) owned, 35 allocated, 1864 free; journal: 0 pending, no pending transactions)"
+}

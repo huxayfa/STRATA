@@ -1,0 +1,18 @@
+flowchart LR
+    READ["read(lba)"] --> HIT{"in cache?"}
+    HIT -- yes --> RETURN["return block<br/>stats.hits++"]
+    HIT -- no --> EVICT{"at capacity?"}
+    EVICT -- yes --> PICK["policy: LRU / FIFO / CLOCK"]
+    PICK --> DIRTY{"victim dirty?"}
+    DIRTY -- yes --> WB["write victim to device<br/>stats.dirty_evictions++"]
+    DIRTY -- no --> DROP["drop victim"]
+    WB --> FETCH
+    DROP --> FETCH
+    EVICT -- no --> FETCH["device.read_block<br/>stats.misses++"]
+    FETCH --> INSERT["insert clean slot"]
+    INSERT --> RETURN
+    WRITE["write(lba, data)"] --> ALLOC["lookup or write-allocate<br/>(counts a miss if absent)"]
+    ALLOC --> MARK["mark dirty<br/>only DATA blocks are ever dirty"]
+    FLUSH["flush_dirty(tag)"] --> SORT["write dirty blocks in ascending LBA order"]
+    SORT --> BARRIER["device.flush(tag)"]
+    INSTALL["post-checkpoint install_clean(lba, data)"] --> CLEAN["replace with clean metadata copy"]

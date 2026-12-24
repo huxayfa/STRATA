@@ -1,0 +1,17 @@
+flowchart TD
+    START["Fs::open / strata recover"] --> PRI{"primary superblock<br/>valid?"}
+    PRI -- no --> HINT{"replay enabled and<br/>valid backup SB?"}
+    HINT -- no --> FAIL["return original primary error<br/>(backup is never promoted)"]
+    HINT -- yes --> BOOT["use backup as read-only layout hint<br/>to locate journal & replay"]
+    BOOT --> JSB
+    PRI -- yes --> JSB["read JSB slots A and B"]
+    JSB --> SEL{"at least one<br/>valid slot?"}
+    SEL -- no --> CORRUPT["Error::JournalCorrupt<br/>(hard mount failure)"]
+    SEL -- yes --> CHOOSE["choose valid slot with lower<br/>last_committed_seq"]
+    CHOOSE --> SCAN["scan_log from log_start:<br/>seq, desc/commit CRC, txn_crc,<br/>unique in-range home LBAs"]
+    SCAN --> VALID["replay complete valid txns to home<br/>+ flush(Checkpoint)"]
+    VALID --> RESET["write both clean JSB slots<br/>(log_start=2, seq_start=last+1)<br/>+ flush(JournalReset)"]
+    RESET --> ROOT["create cache, validate root inode 1"]
+    ROOT --> READY["mounted / clean"]
+    SCAN -. incomplete or invalid tail .-> DISCARD["discard tail<br/>(fsck Warning/Info)"]
+    DISCARD --> VALID

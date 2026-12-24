@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Active: begin / MetaCtx overlay
+    Active --> Aborted: error before commit barrier<br/>(drop overlay)
+    Aborted --> Idle: return Error
+    Active --> Journaling: prepare_commit:<br/>1) dirty data → home + flush(Data)<br/>2) descriptor + metadata + commit
+    Journaling --> Aborted: JournalFull / Io before flush(Commit)
+    Journaling --> Committed: flush(Commit) returns Ok<br/>COMMIT POINT
+    Committed --> Committed: Io after commit point<br/>Error::CommittedNotCheckpointed<br/>(durable in journal)
+    Committed --> Checkpointed: 3) overlay → home + flush(Checkpoint)
+    Checkpointed --> Idle: 4) write both JSB slots + flush(JournalReset)<br/>5) install overlay as clean in cache

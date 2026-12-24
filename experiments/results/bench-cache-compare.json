@@ -1,0 +1,68 @@
+[
+{
+  "workload": "read_rand_4k", "description": "seeded random 4096-byte reads from a prepared file", "target": "mem",
+  "config": {"total_blocks": 16384, "cache_blocks": 64, "policy": "lru", "warm": false, "iterations": 1024, "seed": 1515852340},
+  "environment": {"os": "linux", "arch": "x86_64", "pointer_bits": 64, "logical_cpus": 8, "build": "release", "crate_version": "0.1.0", "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)", "timestamp_secs": 1798100416},
+  "latency_ns": {"count": 1024, "min": 24662, "mean": 26753.749023, "p50": 26000.000000, "p90": 26502.000000, "p99": 43277.990000, "max": 55684},
+  "elapsed_ns": 27473041, "total_bytes": 4194304, "ops_per_sec": 37272.903280, "payload_mib_per_sec": 145.597278,
+  "device": {"reads": 978, "writes": 0, "flushes": 0, "bytes_read": 4005888, "bytes_written": 0, "flushes_by_tag": {"data": 0, "commit": 0, "checkpoint": 0, "journal_reset": 0, "sync": 0, "unmount": 0, "manual": 0}},
+  "cache": {"hits": 6176, "misses": 978, "hit_rate": 0.863293, "evictions": 914, "dirty_evictions": 0, "flush_calls": 0, "blocks_written_by_flush": 0, "writes": 0},
+  "txn": {"committed": 0, "aborted": 0, "blocks_journaled": 0, "blocks_checkpointed": 0, "journal_full": 0, "checkpoint_retries": 0},
+  "fsck_ok": true, "fsck_summary": "fsck: clean (0 error(s), 0 warning(s), 0 info; 3 inode(s), 1027 data block(s) owned, 1027 allocated, 14200 free; journal: 0 pending, no pending transactions)"
+},
+{
+  "workload": "read_rand_4k", "description": "seeded random 4096-byte reads from a prepared file", "target": "mem",
+  "config": {"total_blocks": 16384, "cache_blocks": 64, "policy": "lru", "warm": true, "iterations": 1024, "seed": 1515852340},
+  "environment": {"os": "linux", "arch": "x86_64", "pointer_bits": 64, "logical_cpus": 8, "build": "release", "crate_version": "0.1.0", "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)", "timestamp_secs": 1798100416},
+  "latency_ns": {"count": 1024, "min": 23036, "mean": 36974.841797, "p50": 35110.000000, "p90": 54696.400000, "p99": 84771.540000, "max": 181135},
+  "elapsed_ns": 37970729, "total_bytes": 4194304, "ops_per_sec": 26968.141697, "payload_mib_per_sec": 105.344304,
+  "device": {"reads": 976, "writes": 0, "flushes": 0, "bytes_read": 3997696, "bytes_written": 0, "flushes_by_tag": {"data": 0, "commit": 0, "checkpoint": 0, "journal_reset": 0, "sync": 0, "unmount": 0, "manual": 0}},
+  "cache": {"hits": 6178, "misses": 976, "hit_rate": 0.863573, "evictions": 976, "dirty_evictions": 0, "flush_calls": 0, "blocks_written_by_flush": 0, "writes": 0},
+  "txn": {"committed": 0, "aborted": 0, "blocks_journaled": 0, "blocks_checkpointed": 0, "journal_full": 0, "checkpoint_retries": 0},
+  "fsck_ok": true, "fsck_summary": "fsck: clean (0 error(s), 0 warning(s), 0 info; 3 inode(s), 1027 data block(s) owned, 1027 allocated, 14200 free; journal: 0 pending, no pending transactions)"
+},
+{
+  "workload": "read_rand_4k", "description": "seeded random 4096-byte reads from a prepared file", "target": "mem",
+  "config": {"total_blocks": 16384, "cache_blocks": 64, "policy": "fifo", "warm": false, "iterations": 1024, "seed": 1515852340},
+  "environment": {"os": "linux", "arch": "x86_64", "pointer_bits": 64, "logical_cpus": 8, "build": "release", "crate_version": "0.1.0", "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)", "timestamp_secs": 1798100416},
+  "latency_ns": {"count": 1024, "min": 17335, "mean": 19164.117188, "p50": 18484.500000, "p90": 18997.600000, "p99": 32143.350000, "max": 111694},
+  "elapsed_ns": 19682526, "total_bytes": 4194304, "ops_per_sec": 52025.842618, "payload_mib_per_sec": 203.225948,
+  "device": {"reads": 1036, "writes": 0, "flushes": 0, "bytes_read": 4243456, "bytes_written": 0, "flushes_by_tag": {"data": 0, "commit": 0, "checkpoint": 0, "journal_reset": 0, "sync": 0, "unmount": 0, "manual": 0}},
+  "cache": {"hits": 6118, "misses": 1036, "hit_rate": 0.855186, "evictions": 972, "dirty_evictions": 0, "flush_calls": 0, "blocks_written_by_flush": 0, "writes": 0},
+  "txn": {"committed": 0, "aborted": 0, "blocks_journaled": 0, "blocks_checkpointed": 0, "journal_full": 0, "checkpoint_retries": 0},
+  "fsck_ok": true, "fsck_summary": "fsck: clean (0 error(s), 0 warning(s), 0 info; 3 inode(s), 1027 data block(s) owned, 1027 allocated, 14200 free; journal: 0 pending, no pending transactions)"
+},
+{
+  "workload": "read_rand_4k", "description": "seeded random 4096-byte reads from a prepared file", "target": "mem",
+  "config": {"total_blocks": 16384, "cache_blocks": 64, "policy": "fifo", "warm": true, "iterations": 1024, "seed": 1515852340},
+  "environment": {"os": "linux", "arch": "x86_64", "pointer_bits": 64, "logical_cpus": 8, "build": "release", "crate_version": "0.1.0", "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)", "timestamp_secs": 1798100416},
+  "latency_ns": {"count": 1024, "min": 17068, "mean": 19301.549805, "p50": 18591.500000, "p90": 20229.200000, "p99": 32334.490000, "max": 57768},
+  "elapsed_ns": 19821088, "total_bytes": 4194304, "ops_per_sec": 51662.148919, "payload_mib_per_sec": 201.805269,
+  "device": {"reads": 1035, "writes": 0, "flushes": 0, "bytes_read": 4239360, "bytes_written": 0, "flushes_by_tag": {"data": 0, "commit": 0, "checkpoint": 0, "journal_reset": 0, "sync": 0, "unmount": 0, "manual": 0}},
+  "cache": {"hits": 6119, "misses": 1035, "hit_rate": 0.855326, "evictions": 1035, "dirty_evictions": 0, "flush_calls": 0, "blocks_written_by_flush": 0, "writes": 0},
+  "txn": {"committed": 0, "aborted": 0, "blocks_journaled": 0, "blocks_checkpointed": 0, "journal_full": 0, "checkpoint_retries": 0},
+  "fsck_ok": true, "fsck_summary": "fsck: clean (0 error(s), 0 warning(s), 0 info; 3 inode(s), 1027 data block(s) owned, 1027 allocated, 14200 free; journal: 0 pending, no pending transactions)"
+},
+{
+  "workload": "read_rand_4k", "description": "seeded random 4096-byte reads from a prepared file", "target": "mem",
+  "config": {"total_blocks": 16384, "cache_blocks": 64, "policy": "clock", "warm": false, "iterations": 1024, "seed": 1515852340},
+  "environment": {"os": "linux", "arch": "x86_64", "pointer_bits": 64, "logical_cpus": 8, "build": "release", "crate_version": "0.1.0", "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)", "timestamp_secs": 1798100416},
+  "latency_ns": {"count": 1024, "min": 20765, "mean": 23028.483398, "p50": 22347.000000, "p90": 22818.400000, "p99": 38579.760000, "max": 47889},
+  "elapsed_ns": 23648296, "total_bytes": 4194304, "ops_per_sec": 43301.217136, "payload_mib_per_sec": 169.145379,
+  "device": {"reads": 980, "writes": 0, "flushes": 0, "bytes_read": 4014080, "bytes_written": 0, "flushes_by_tag": {"data": 0, "commit": 0, "checkpoint": 0, "journal_reset": 0, "sync": 0, "unmount": 0, "manual": 0}},
+  "cache": {"hits": 6174, "misses": 980, "hit_rate": 0.863014, "evictions": 916, "dirty_evictions": 0, "flush_calls": 0, "blocks_written_by_flush": 0, "writes": 0},
+  "txn": {"committed": 0, "aborted": 0, "blocks_journaled": 0, "blocks_checkpointed": 0, "journal_full": 0, "checkpoint_retries": 0},
+  "fsck_ok": true, "fsck_summary": "fsck: clean (0 error(s), 0 warning(s), 0 info; 3 inode(s), 1027 data block(s) owned, 1027 allocated, 14200 free; journal: 0 pending, no pending transactions)"
+},
+{
+  "workload": "read_rand_4k", "description": "seeded random 4096-byte reads from a prepared file", "target": "mem",
+  "config": {"total_blocks": 16384, "cache_blocks": 64, "policy": "clock", "warm": true, "iterations": 1024, "seed": 1515852340},
+  "environment": {"os": "linux", "arch": "x86_64", "pointer_bits": 64, "logical_cpus": 8, "build": "release", "crate_version": "0.1.0", "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)", "timestamp_secs": 1798100416},
+  "latency_ns": {"count": 1024, "min": 14561, "mean": 19676.101562, "p50": 15865.000000, "p90": 31221.000000, "p99": 63251.500000, "max": 118918},
+  "elapsed_ns": 20221522, "total_bytes": 4194304, "ops_per_sec": 50639.116086, "payload_mib_per_sec": 197.809047,
+  "device": {"reads": 974, "writes": 0, "flushes": 0, "bytes_read": 3989504, "bytes_written": 0, "flushes_by_tag": {"data": 0, "commit": 0, "checkpoint": 0, "journal_reset": 0, "sync": 0, "unmount": 0, "manual": 0}},
+  "cache": {"hits": 6180, "misses": 974, "hit_rate": 0.863852, "evictions": 974, "dirty_evictions": 0, "flush_calls": 0, "blocks_written_by_flush": 0, "writes": 0},
+  "txn": {"committed": 0, "aborted": 0, "blocks_journaled": 0, "blocks_checkpointed": 0, "journal_full": 0, "checkpoint_retries": 0},
+  "fsck_ok": true, "fsck_summary": "fsck: clean (0 error(s), 0 warning(s), 0 info; 3 inode(s), 1027 data block(s) owned, 1027 allocated, 14200 free; journal: 0 pending, no pending transactions)"
+}
+]

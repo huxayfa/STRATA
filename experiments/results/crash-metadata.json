@@ -1,0 +1,5 @@
+{
+  "total": 4632, "passed": 4632, "failed": 0, "transactions": 34, "ops": 545,
+  "by_model": [{"model": "ordered_prefix", "passed": 546, "failed": 0}, {"model": "ordered_suffix_loss", "passed": 954, "failed": 0}, {"model": "torn", "passed": 2040, "failed": 0}, {"model": "reordered", "passed": 1092, "failed": 0}],
+  "sample_failures": []
+}
