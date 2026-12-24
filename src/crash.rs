@@ -473,6 +473,7 @@ where
         cache_blocks: 64,
         cache_policy: CachePolicy::Lru,
         replay: true,
+        clock: crate::fs::Clock::Fixed(1000),
     };
     let mut fs = Fs::open(rec, opts)?;
     job(&mut fs)?;
@@ -794,6 +795,7 @@ pub fn verify_crash(run: &CleanRun, model: &CrashModel) -> CrashOutcome {
         cache_blocks: 16,
         cache_policy: CachePolicy::Lru,
         replay: true,
+        clock: crate::fs::Clock::Fixed(1000),
     };
     let recovered_dev = match Fs::open(crash, mount_opts) {
         Err(e) => {
@@ -917,6 +919,7 @@ pub fn run_double_crash(
         cache_blocks: 16,
         cache_policy: CachePolicy::Lru,
         replay: true,
+        clock: crate::fs::Clock::Fixed(1000),
     };
     let recovered1 = match Fs::open(crash1, opts) {
         Ok(fs) => fs.unmount()?,

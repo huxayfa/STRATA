@@ -81,7 +81,7 @@ against published check vectors.
 | 6 | Journal engine | `src/journal.rs` | descriptor/data/commit record encoding, scan, replay, reset |
 | 7 | Mount & recovery | `src/fs.rs` (`Fs::open`), `src/journal.rs` (`recover`) | validation, replay, clean unmount |
 | 8 | Consistency checker | `src/fsck.rs` | offline structural validation, classification of findings |
-| 9 | Instrumentation | `src/stats.rs`, `src/device.rs`, `src/cli.rs` | device counters, cache stats, flush tags, op recording, CLI parsing, tracing |
+| 9 | Instrumentation | `src/stats.rs`, `src/device.rs`, `src/cli.rs` | device counters, cache stats, flush tags, op recording, CLI parsing, tracing, fixed clock for reproducible images |
 
 ## 4. Core interfaces
 
@@ -202,6 +202,9 @@ as corruption.
   by flush, dirty high-water mark, inserts.
 - `RecordingDevice`: captures every read/write/flush (with data) for crash simulation.
 - Operation traces can be printed with the `STRATA_TRACE=1` environment variable in the CLI.
+- `MountOptions::clock` selects wall-clock (`Clock::Wall`, CLI default) or a fixed
+  timestamp (`Clock::Fixed(t)`), used by workloads, crash harness and benchmarks so
+  that repeated runs produce byte-identical images despite wall-clock inode timestamps.
 
 ## 5. On-disk layout (v1)
 

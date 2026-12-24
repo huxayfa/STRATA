@@ -602,6 +602,7 @@ fn run_on_device<D: BlockDevice>(
         cache_blocks: cfg.cache_blocks,
         cache_policy: cfg.policy,
         replay: true,
+        clock: crate::fs::Clock::Fixed(1000),
     };
     let mut fs = Fs::open(dev, mount)?;
     fs.mkdir("/bench")?;
@@ -837,6 +838,7 @@ pub fn run_recovery(
             cache_blocks: 64,
             cache_policy: CachePolicy::Lru,
             replay: true,
+            clock: crate::fs::Clock::Fixed(1000),
         },
     )?;
     let replayed_txns = fs.recovery_info().replayed.len() as u64;

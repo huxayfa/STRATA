@@ -62,17 +62,17 @@ cache, 1024-block prepared file) for each policy × cold/warm:
 
 | Policy | Warm | Hit rate | Misses | Evictions | p50 (µs) | p99 (µs) |
 |--------|------|---------:|-------:|----------:|---------:|---------:|
-| LRU | no | 0.8633 | 978 | 914 | 26.0 | 43.3 |
-| LRU | yes | 0.8636 | 976 | 976 | 35.1 | 84.8 |
-| FIFO | no | 0.8552 | 1036 | 972 | 18.5 | 32.1 |
-| FIFO | yes | 0.8553 | 1035 | 1035 | 18.6 | 32.3 |
-| CLOCK | no | 0.8630 | 980 | 916 | 22.3 | 38.6 |
-| CLOCK | yes | 0.8639 | 974 | 974 | 15.9 | 63.3 |
+| LRU | no | 0.8633 | 978 | 914 | 33.5 | 53.9 |
+| LRU | yes | 0.8636 | 976 | 976 | 33.3 | 51.4 |
+| FIFO | no | 0.8552 | 1036 | 972 | 33.4 | 52.5 |
+| FIFO | yes | 0.8553 | 1035 | 1035 | 33.3 | 50.9 |
+| CLOCK | no | 0.8630 | 980 | 916 | 33.4 | 55.6 |
+| CLOCK | yes | 0.8639 | 974 | 974 | 33.4 | 49.9 |
 
 Interpretation (honest): with a 32-block cache and uniformly random reads over
 1024 blocks, most cache hits come from repeated metadata blocks (inode table)
 rather than file data, so policy differences in hit rate are small (~0.85–0.86)
-and latency ordering varies with host scheduling noise. The warm preparation
+and latency differences are within host scheduling noise. The warm preparation
 preloads only 32 of the 1024 data blocks, so it produces little benefit here;
 with a cache ≥ working set, warm reads hit ~100%. The main measurable effect
 of cache policies in this implementation is on dirty data writeback frequency

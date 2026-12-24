@@ -34,6 +34,25 @@ pub const DEFAULT_CACHE_BLOCKS: usize = 1024;
 /// First logical block reachable through the double-indirect pointer.
 pub const DOUBLE_START: u64 = NDIRECT as u64 + INDIRECT_PTRS as u64;
 
+/// Source of timestamps for inode `atime`/`mtime`/`ctime`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Clock {
+    /// Wall-clock Unix seconds (default for CLI/user operation).
+    #[default]
+    Wall,
+    /// Fixed seconds for bit-for-bit reproducible experiments.
+    Fixed(u64),
+}
+
+impl Clock {
+    pub fn now_secs(self) -> u64 {
+        match self {
+            Clock::Wall => util::now_secs(),
+            Clock::Fixed(t) => t,
+        }
+    }
+}
+
 /// Options controlling how a filesystem is opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MountOptions {
@@ -44,6 +63,8 @@ pub struct MountOptions {
     /// Replay the journal on mount (always true for normal operation; the
     /// consistency checker and inspection tools work offline instead).
     pub replay: bool,
+    /// Timestamp source; use `Clock::Fixed` for deterministic image bytes.
+    pub clock: Clock,
 }
 
 impl Default for MountOptions {
@@ -52,6 +73,7 @@ impl Default for MountOptions {
             cache_blocks: DEFAULT_CACHE_BLOCKS,
             cache_policy: CachePolicy::Lru,
             replay: true,
+            clock: Clock::default(),
         }
     }
 }
@@ -1061,6 +1083,7 @@ fn split_path(path: &str) -> Result<Vec<String>> {
 
 /// A mounted STRATA filesystem. Single-writer and single-threaded by design.
 pub struct Fs<D: BlockDevice> {
+    clock: Clock,
     cache: BlockCache<D>,
     sb: Superblock,
     layout: Layout,
@@ -1166,6 +1189,7 @@ impl<D: BlockDevice> Fs<D> {
             layout,
             journal,
             txn_state: TxnState::Idle,
+            clock: opts.clock,
             txn_stats: TxnStats::default(),
             pending: None,
             block_hint: layout.data_start,
@@ -1181,6 +1205,11 @@ impl<D: BlockDevice> Fs<D> {
     }
 
     // ---- accessors ----
+
+    /// Current timestamp according to the mount clock.
+    pub fn now(&self) -> u64 {
+        self.clock.now_secs()
+    }
 
     pub fn superblock(&self) -> &Superblock {
         &self.sb
@@ -1464,21 +1493,21 @@ impl<D: BlockDevice> Fs<D> {
     /// Create an empty regular file. Returns its inode number.
     pub fn create(&mut self, path: &str) -> Result<u64> {
         let (parent, name) = self.resolve_parent(path)?;
-        let now = util::now_secs();
+        let now = self.now();
         self.with_txn(|ctx, layout, hints| create_in(ctx, layout, parent, &name, now, hints))
     }
 
     /// Create a directory. Returns its inode number.
     pub fn mkdir(&mut self, path: &str) -> Result<u64> {
         let (parent, name) = self.resolve_parent(path)?;
-        let now = util::now_secs();
+        let now = self.now();
         self.with_txn(|ctx, layout, hints| mkdir_in(ctx, layout, parent, &name, now, hints))
     }
 
     /// Remove an empty directory.
     pub fn rmdir(&mut self, path: &str) -> Result<()> {
         let (parent, name) = self.resolve_parent(path)?;
-        let now = util::now_secs();
+        let now = self.now();
         self.with_txn(|ctx, layout, hints| {
             remove_dirent_in(ctx, layout, parent, &name, now, true, hints)
         })
@@ -1487,7 +1516,7 @@ impl<D: BlockDevice> Fs<D> {
     /// Remove a file (or the last hard link to it).
     pub fn unlink(&mut self, path: &str) -> Result<()> {
         let (parent, name) = self.resolve_parent(path)?;
-        let now = util::now_secs();
+        let now = self.now();
         self.with_txn(|ctx, layout, hints| {
             remove_dirent_in(ctx, layout, parent, &name, now, false, hints)
         })
@@ -1497,7 +1526,7 @@ impl<D: BlockDevice> Fs<D> {
     pub fn link(&mut self, existing_path: &str, new_path: &str) -> Result<()> {
         let existing = self.lookup(existing_path)?;
         let (parent, name) = self.resolve_parent(new_path)?;
-        let now = util::now_secs();
+        let now = self.now();
         self.with_txn(|ctx, layout, hints| {
             link_in(ctx, layout, existing, parent, &name, now, hints)
         })
@@ -1558,7 +1587,7 @@ impl<D: BlockDevice> Fs<D> {
                 }
             });
         }
-        let now = util::now_secs();
+        let now = self.now();
         self.with_txn(|ctx, layout, hints| write_in(ctx, layout, ino, offset, data, now, hints))
     }
 
@@ -1570,7 +1599,7 @@ impl<D: BlockDevice> Fs<D> {
 
     /// Truncate or extend a file by inode number.
     pub fn truncate_ino(&mut self, ino: u64, size: u64) -> Result<()> {
-        let now = util::now_secs();
+        let now = self.now();
         self.with_txn(|ctx, layout, _hints| truncate_in(ctx, layout, ino, size, now))
     }
 
@@ -1668,6 +1697,7 @@ mod tests {
                 cache_blocks: 32,
                 cache_policy: CachePolicy::Lru,
                 replay: true,
+                clock: crate::fs::Clock::Fixed(1000),
             },
         )
         .unwrap()

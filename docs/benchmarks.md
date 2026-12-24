@@ -58,14 +58,14 @@ cold reads, 16,384-block / 64 MiB image unless noted; `write_64k` writes
 
 | Workload | n | p50 (µs) | p99 (µs) | ops/s | Hit rate | Dev writes | Dev flushes |
 |----------|--:|---------:|---------:|------:|---------:|-----------:|------------:|
-| create_unlink | 256 | 470.5 | 754.5 | 2003.7 | 0.9968 | 7112 | 2048 |
-| mkdir_rmdir | 256 | 426.2 | 667.5 | 2213.3 | 0.9974 | 8648 | 2048 |
-| write_seq_4k | 1024 | 127.0 | 192.4 | 7556.4 | 0.8997 | 11240 | 4096 |
-| write_64k | 128 | 275.4 | 543.0 | 3418.8 | 0.6072 | 3332 | 512 |
-| overwrite_4k | 512 | 102.9 | 186.3 | 9005.6 | 0.8862 | 2560 | 2048 |
-| read_seq_4k | 1024 | 18.5 | 45.2 | 49305.5 | 0.8563 | 0 | 0 |
-| read_rand_4k | 1024 | 18.5 | 39.3 | 49404.2 | 0.8633 | 0 | 0 |
-| truncate_cycle | 256 | 143.0 | 170.0 | 7333.7 | 0.9988 | 1794 | 1024 |
+| create_unlink | 256 | 475.4 | 493.7 | 2181.3 | 0.9968 | 7112 | 2048 |
+| mkdir_rmdir | 256 | 633.4 | 653.8 | 1774.8 | 0.9974 | 8648 | 2048 |
+| write_seq_4k | 1024 | 133.3 | 162.1 | 7413.9 | 0.8997 | 11240 | 4096 |
+| write_64k | 128 | 237.7 | 306.8 | 4081.1 | 0.6072 | 3332 | 512 |
+| overwrite_4k | 512 | 93.0 | 106.4 | 10636.1 | 0.8862 | 2560 | 2048 |
+| read_seq_4k | 1024 | 17.9 | 31.4 | 52160.8 | 0.8563 | 0 | 0 |
+| read_rand_4k | 1024 | 33.3 | 53.7 | 28996.3 | 0.8633 | 0 | 0 |
+| truncate_cycle | 256 | 298.2 | 343.3 | 3554.6 | 0.9988 | 1794 | 1024 |
 
 **Write amplification.** Every transaction flushes data, commits journal
 records, checkpoints metadata and resets both JSB slots (4 flushes). For
@@ -94,32 +94,33 @@ latency, not STRATA's CPU path.
 
 | Workload | n | p50 (µs) | p99 (µs) | ops/s | Dev flushes |
 |----------|--:|---------:|---------:|------:|------------:|
-| create_unlink | 64 | 74784.8 | 157844.3 | 12.4 | 512 |
-| mkdir_rmdir | 64 | 116251.2 | 239671.1 | 8.1 | 512 |
-| write_seq_4k | 64 | 83036.0 | 181537.5 | 11.7 | 256 |
-| write_64k | 64 | 83091.2 | 177501.7 | 11.2 | 256 |
-| overwrite_4k | 64 | 24907.7 | 143867.8 | 35.8 | 256 |
-| read_seq_4k | 64 | 63.5 | 235.8 | 13599.9 | 0 |
-| read_rand_4k | 64 | 28.2 | 60.3 | 31840.1 | 0 |
-| truncate_cycle | 64 | 29059.3 | 65098.0 | 32.9 | 256 |
+| create_unlink | 64 | 743.2 | 762.4 | 1370.0 | 512 |
+| mkdir_rmdir | 64 | 1447.5 | 1545.3 | 721.4 | 512 |
+| write_seq_4k | 64 | 442.1 | 493.7 | 2299.9 | 256 |
+| write_64k | 64 | 778.9 | 926.8 | 1277.2 | 256 |
+| overwrite_4k | 64 | 253.2 | 282.1 | 3864.7 | 256 |
+| read_seq_4k | 64 | 39.4 | 65.5 | 24235.8 | 0 |
+| read_rand_4k | 64 | 20.1 | 36.2 | 48465.4 | 0 |
+| truncate_cycle | 64 | 133.7 | 218.5 | 7460.1 | 256 |
 
-A separate tmpfs image run (`bench-file-write32.json`, 32 × 4 KiB writes)
-measured p50 = 491.0 µs — roughly 4× the in-memory p50 (127.0 µs) and ~170×
-faster than the ext4-backed run, illustrating how much host storage dominates
-`FileDevice` numbers. **These are host-stack measurements, not physical disk
-benchmarks or a comparison against ext4 itself.**
+An earlier run of the same ext4 command measured `write_seq_4k` p50 =
+83.0 ms and `create_unlink` p50 = 74.8 ms, illustrating large run-to-run host
+storage variance (single-run samples, no confidence intervals). A tmpfs image
+run (`bench-file-write32.json`, 32 × 4 KiB writes) measured p50 = 491.0 µs.
+**These are host-stack measurements, not physical disk benchmarks or a
+comparison against ext4 itself.**
 
 ## 5. Cache policy comparison and recovery time
 
 `bench-cache-compare.json`: `read_rand_4k`, 1024 iterations, 32-block cache,
 1024-block file, LRU/FIFO/CLOCK × cold/warm. Hit rates 0.8552–0.8639;
-latency p50 15.9–35.1 µs, p99 32.1–84.8 µs. Policy differences are small
+latency p50 33.3–33.5 µs, p99 49.9–55.6 µs. Policy differences are small
 because most hits are on shared metadata blocks and the host scheduler adds
 noise. See [`cache-design.md`](cache-design.md) for the table and caveats.
 
 `bench-recovery.json`: 20 complete uncheckpointed journal transactions on a
-4096-block in-memory image replayed in **2.337 ms**; post-recovery `fsck`
-took **0.587 ms** (both clean). This is a controlled replay-time measurement
+4096-block in-memory image replayed in **4.569 ms**; post-recovery `fsck`
+took **0.632 ms** (both clean). This is a controlled replay-time measurement
 on `MemDevice`, not a disk recovery benchmark.
 
 ## 6. Limitations and threats to validity

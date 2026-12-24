@@ -41,6 +41,7 @@ fn mount(dev: MemDevice, cache_blocks: usize, policy: CachePolicy) -> Fs<MemDevi
             cache_blocks,
             cache_policy: policy,
             replay: true,
+            clock: strata::fs::Clock::Fixed(1000),
         },
     )
     .unwrap()

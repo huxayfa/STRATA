@@ -477,6 +477,7 @@ mod tests {
                 cache_blocks: 16,
                 cache_policy: CachePolicy::Lru,
                 replay: true,
+                clock: crate::fs::Clock::Fixed(1000),
             },
         )
         .unwrap();

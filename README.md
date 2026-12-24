@@ -139,12 +139,12 @@ Raw JSON and `experiments/analyze.py` are under [`experiments/`](experiments/); 
 
 | Workload | n | p50 (µs) | p99 (µs) | ops/s | Hit rate |
 |----------|--:|---------:|---------:|------:|---------:|
-| write_seq_4k | 1024 | 127.0 | 192.4 | 7556.4 | 0.8997 |
-| overwrite_4k | 512 | 102.9 | 186.3 | 9005.6 | 0.8862 |
-| create_unlink | 256 | 470.5 | 754.5 | 2003.7 | 0.9968 |
-| read_seq_4k | 1024 | 18.5 | 45.2 | 49305.5 | 0.8563 |
+| write_seq_4k | 1024 | 133.3 | 162.1 | 7413.9 | 0.8997 |
+| overwrite_4k | 512 | 93.0 | 106.4 | 10636.1 | 0.8862 |
+| create_unlink | 256 | 475.4 | 493.7 | 2181.3 | 0.9968 |
+| read_seq_4k | 1024 | 17.9 | 31.4 | 52160.8 | 0.8563 |
 
-`write_seq_4k` showed ~11× write amplification (11,240 block writes for 4 MiB payload) from metadata journaling, checkpointing and 4 flushes per transaction. On a disposable ext4 image with real `fsync`, the same workload's p50 rose to 83.0 ms — dominated by host storage, **not** a physical-device or external-filesystem comparison. Recovery of 20 pending journal transactions on `MemDevice` took 2.337 ms (`fsck` 0.587 ms). Single-run measurements; tail percentiles carry host scheduling noise.
+`write_seq_4k` showed ~11× write amplification (11,240 block writes for 4 MiB payload) from metadata journaling, checkpointing and 4 flushes per transaction. On a disposable ext4 image with real `fsync`, the same workload's p50 varied between 0.44 ms and 83.0 ms across two runs — dominated by host storage state, **not** a physical-device or external-filesystem comparison. Recovery of 20 pending journal transactions on `MemDevice` took 4.569 ms (`fsck` 0.632 ms). Single-run measurements; tail percentiles carry host scheduling noise.
 
 ## Limitations and non-goals
 

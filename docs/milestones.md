@@ -154,10 +154,18 @@ rmdir, rm, link, truncate, stat, df, sync); `src/bin/strata-bench.rs`;
 - `strata-bench suite --target mem` (release, 8 workloads): see
   [`benchmarks.md`](benchmarks.md); all 8 reports `fsck_ok: true`.
 - `strata-bench cache-compare`: 6 reports, hit rates 0.8552–0.8639.
-- `strata-bench recovery --pending-txns 20`: 20 replayed, 2.337 ms recovery,
-  0.587 ms `fsck`.
+- `strata-bench recovery --pending-txns 20`: 20 replayed, 4.569 ms recovery,
+  0.632 ms `fsck`.
 - `strata-bench suite --target file:<ext4 disposable image>` (64 iterations):
   8 reports, all `fsck_ok: true`, dominated by host `fsync` latency.
+
+**Defects found and fixed (CI):**
+- `bench::tests::file_backed_benchmark_on_disposable_image` assumed a local
+  `/tmp/opencode` directory; now uses a process-unique disposable temp directory.
+- Wall-clock inode timestamps in `Fs` made repeated workload images differ when
+  a run crossed a second boundary (`workloads_are_deterministic` failed on CI).
+  Added `MountOptions::clock` (`Clock::Wall` for CLI, `Clock::Fixed(1000)` for
+  workloads, crash harness and benchmarks), making image bytes reproducible.
 
 **Known defects / limitations:** host scheduling noise in tail percentiles
 (single run per configuration); no data checksums; no rename; no online fsck

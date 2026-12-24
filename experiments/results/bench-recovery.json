@@ -1,5 +1,5 @@
 {
-  "experiment": "recovery_timing", "environment": {"os": "linux", "arch": "x86_64", "pointer_bits": 64, "logical_cpus": 8, "build": "release", "crate_version": "0.1.0", "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)", "timestamp_secs": 1798100416},
+  "experiment": "recovery_timing", "environment": {"os": "linux", "arch": "x86_64", "pointer_bits": 64, "logical_cpus": 8, "build": "release", "crate_version": "0.1.0", "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)", "timestamp_secs": 1798101695},
   "total_blocks": 4096, "journal_blocks": 64, "pending_txns": 20, "replayed_txns": 20,
-  "recovery_ns": 2336871, "fsck_ns": 587026, "fsck_ok": true, "fsck_summary": "fsck: clean (0 error(s), 0 warning(s), 0 info; 1 inode(s), 1 data block(s) owned, 1 allocated, 3994 free; journal: 0 pending, no pending transactions)"
+  "recovery_ns": 4569282, "fsck_ns": 632479, "fsck_ok": true, "fsck_summary": "fsck: clean (0 error(s), 0 warning(s), 0 info; 1 inode(s), 1 data block(s) owned, 1 allocated, 3994 free; journal: 0 pending, no pending transactions)"
 }

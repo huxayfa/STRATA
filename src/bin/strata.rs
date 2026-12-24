@@ -79,6 +79,7 @@ fn mount_opts(a: &Args) -> Result<MountOptions> {
         cache_blocks,
         cache_policy: policy,
         replay: true,
+        clock: strata::fs::Clock::Wall,
     })
 }
 
