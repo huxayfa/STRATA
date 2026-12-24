@@ -1,0 +1,39 @@
+[package]
+name = "strata"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+description = "STRATA — an experimental transactional filesystem and storage engine with journaling, checksummed metadata, deterministic crash injection, and measurable I/O behavior"
+license = "MIT"
+repository = "https://github.com/Jelvantrix/STRATA"
+readme = "README.md"
+keywords = ["filesystem", "storage", "journaling", "crash-consistency"]
+categories = ["filesystem", "command-line-utilities"]
+
+[lib]
+name = "strata"
+path = "src/lib.rs"
+
+[[bin]]
+name = "strata"
+path = "src/bin/strata.rs"
+
+[[bin]]
+name = "strata-crash"
+path = "src/bin/strata-crash.rs"
+
+[[bin]]
+name = "strata-bench"
+path = "src/bin/strata-bench.rs"
+
+[dependencies]
+# Intentionally empty: STRATA builds offline with the Rust standard library only.
+
+[profile.release]
+opt-level = 3
+debug = false
+lto = false
+codegen-units = 16
+
+[profile.test]
+opt-level = 2

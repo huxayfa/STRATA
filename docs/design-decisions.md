@@ -115,7 +115,7 @@ needs a parent map and a BFS from the root. `rename` is the first candidate for 
 ## D9 — Block pointers: 12 direct + single indirect + double indirect, `u32` LBAs
 
 **Decision.** Inode data pointers are 32-bit block numbers; 0 means a hole. Max file size
-= (12 + 1024 + 1024²) × 4096 = 4,298,411,008 bytes.
+= (12 + 1024 + 1024²) × 4096 = 4,299,210,752 bytes.
 
 **Consequences.** Simple, cache-friendly walk; fsck can validate every pointer without a tree
 structure. Files larger than ~4 GiB are rejected with `FileTooLarge`.

@@ -290,7 +290,7 @@ Recovery invariants:
 
 - Inodes: regular files and directories. Files have `nlink`, `size`, timestamps, `blocks`, and
   a block map of 12 direct pointers + single-indirect + double-indirect (max 1,049,612 blocks =
-  4,298,411,008 bytes).
+  4,299,210,752 bytes).
 - Names: 1–255 bytes, any byte except `/` and NUL; `"."` and `".."` reserved. Linear
   (unsorted) directories with reusable variable-length entries, no hashing, no compaction.
 - Paths are resolved lexically from the root (`/`), `.` and `..` included; `..` at the root is the
