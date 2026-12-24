@@ -20,7 +20,7 @@ stored but not enforced; file data is unencrypted and unchecksummed.
 ## Reporting a vulnerability
 
 Please use GitHub's private vulnerability reporting (Security → Report a
-vulnerability) on `Jelvantrix/STRATA`, or open a confidential issue if private
+vulnerability) on `huxayfa/STRATA`, or open a confidential issue if private
 reporting is unavailable. Include:
 
 - affected commit/version and platform,
