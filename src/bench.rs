@@ -973,7 +973,9 @@ mod tests {
 
     #[test]
     fn file_backed_benchmark_on_disposable_image() {
-        let path = std::path::PathBuf::from("/tmp/opencode/strata-bench-test.img");
+        let dir = std::env::temp_dir().join(format!("strata-bench-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("disk.img");
         let mut cfg = BenchConfig::new(BenchWorkload::WriteSeq4k, BenchTarget::File(path.clone()));
         cfg.total_blocks = 1024;
         cfg.iterations = 16;
@@ -986,6 +988,7 @@ mod tests {
             format!("file:{}", path.display())
         );
         let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
     }
 
     #[test]
