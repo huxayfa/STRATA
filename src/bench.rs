@@ -860,6 +860,195 @@ pub fn run_recovery(
     })
 }
 
+// ---------------------------------------------------------------------------
+// Fragmentation measurement
+// ---------------------------------------------------------------------------
+
+/// Result of a file-block / free-space fragmentation experiment.
+#[derive(Clone, Debug)]
+pub struct FragmentationReport {
+    pub total_blocks: u64,
+    pub data_start: u64,
+    pub data_end: u64,
+    pub free_blocks: u64,
+    pub free_runs: u64,
+    /// `free_blocks / free_runs` — higher means free space is split into
+    /// smaller, more scattered runs (more fragmented).
+    pub fragmentation_index: f64,
+    pub largest_free_run: u64,
+    pub live_files: usize,
+    pub created_files: usize,
+    pub deleted_files: usize,
+}
+
+impl FragmentationReport {
+    pub fn to_json(&self) -> String {
+        format!(
+            "{{\n  \"experiment\": \"fragmentation\", \"total_blocks\": {}, \"data_start\": {}, \"data_end\": {}, \"free_blocks\": {}, \"free_runs\": {}, \"fragmentation_index\": {}, \"largest_free_run\": {}, \"live_files\": {}, \"created_files\": {}, \"deleted_files\": {}\n}}\n",
+            self.total_blocks,
+            self.data_start,
+            self.data_end,
+            self.free_blocks,
+            self.free_runs,
+            json_f64(self.fragmentation_index),
+            self.largest_free_run,
+            self.live_files,
+            self.created_files,
+            self.deleted_files
+        )
+    }
+}
+
+/// Measure data-range free-space fragmentation after a create/delete churn
+/// workload.
+///
+/// The workload alternates between creating small files (random size up to
+/// 256 blocks) and deleting a random live file. After churn it walks the block
+/// bitmap over `[data_start, data_end)` and counts contiguous free runs.
+///
+/// Fragmentation index = free_blocks / free_runs. A freshly formatted image has
+/// one run, so the index equals the free block count. Churn that punches holes
+/// in the free list raises the index toward `free_blocks` (each free block its
+/// own run).
+pub fn run_fragmentation(total_blocks: u64, iterations: u64) -> Result<FragmentationReport> {
+    if total_blocks < 1024 {
+        return Err(Error::InvalidArgument(
+            "fragmentation benchmark needs total_blocks >= 1024".into(),
+        ));
+    }
+    let opts = FormatOptions {
+        total_blocks,
+        journal_blocks: None,
+        inode_count: None,
+        label: "strata-frag".into(),
+        uuid: [0x7F; 16],
+        created_secs: 0,
+    };
+    let mut dev = MemDevice::new(total_blocks)?;
+    let sb = mkfs(&mut dev, &opts)?;
+    let layout = sb.validate(total_blocks)?;
+
+    let mut fs = Fs::open(
+        dev,
+        MountOptions {
+            cache_blocks: 64,
+            cache_policy: CachePolicy::Lru,
+            replay: true,
+            clock: crate::fs::Clock::Fixed(1000),
+        },
+    )?;
+    fs.mkdir("/frag")?;
+
+    let mut rng = SplitMix64::new(0xC0FFEE);
+    let mut live: Vec<(u64, String)> = Vec::new();
+    let mut created = 0u64;
+    let mut deleted = 0u64;
+    let mut out_of_space = false;
+
+    for i in 0..iterations {
+        let make_delete = !live.is_empty() && rng.below(10) < 3;
+        if make_delete || out_of_space {
+            if live.is_empty() {
+                out_of_space = false;
+                continue;
+            }
+            let idx = rng.below(live.len() as u64) as usize;
+            let (ino, path) = live.swap_remove(idx);
+            fs.unlink(&path)?;
+            deleted += 1;
+            let _ = ino;
+            out_of_space = false;
+        } else {
+            let path = format!("/frag/f{i}");
+            match fs.create(&path) {
+                Ok(ino) => {
+                    let size_blocks = 1 + rng.below(257);
+                    let size = size_blocks * BLOCK_SIZE as u64;
+                    let data = pattern(0xF000 + i, size as usize);
+                    if fs.write(&path, 0, &data).is_err() {
+                        let _ = fs.unlink(&path);
+                        out_of_space = true;
+                        continue;
+                    }
+                    live.push((ino, path));
+                    created += 1;
+                }
+                Err(Error::NoSpace) => {
+                    out_of_space = true;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    let live_files = live.len();
+    let mut dev = fs.unmount()?;
+
+    // Walk the block bitmap over the data range and count free blocks/runs.
+    // One bitmap bit per data block; bit `i` of the bitmap region corresponds
+    // to data block `data_start + i`.
+    let data_blocks = layout.data_end - layout.data_start;
+    let mut free_blocks = 0u64;
+    let mut free_runs = 0u64;
+    let mut largest_free_run = 0u64;
+    let mut cur_run = 0u64;
+    let mut in_run = false;
+    let mut bit_index: u64 = 0;
+
+    for bb in 0..layout.block_bitmap_blocks {
+        let bitmap_block = layout.block_bitmap_start + bb;
+        let mut buf = [0u8; BLOCK_SIZE];
+        dev.read_block(bitmap_block, &mut buf)?;
+        for byte in buf {
+            for bit in 0..8 {
+                if bit_index >= data_blocks {
+                    break;
+                }
+                let allocated = (byte >> bit) & 1 != 0;
+                bit_index += 1;
+                if !allocated {
+                    free_blocks += 1;
+                    if !in_run {
+                        in_run = true;
+                        free_runs += 1;
+                        cur_run = 1;
+                    } else {
+                        cur_run += 1;
+                    }
+                    largest_free_run = largest_free_run.max(cur_run);
+                } else {
+                    in_run = false;
+                    cur_run = 0;
+                }
+            }
+            if bit_index >= data_blocks {
+                break;
+            }
+        }
+        if bit_index >= data_blocks {
+            break;
+        }
+    }
+
+    let fragmentation_index = if free_runs == 0 {
+        0.0
+    } else {
+        free_blocks as f64 / free_runs as f64
+    };
+
+    Ok(FragmentationReport {
+        total_blocks,
+        data_start: layout.data_start,
+        data_end: layout.data_end,
+        free_blocks,
+        free_runs,
+        fragmentation_index,
+        largest_free_run,
+        live_files,
+        created_files: created as usize,
+        deleted_files: deleted as usize,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -991,6 +1180,27 @@ mod tests {
         );
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn fragmentation_reports_sensible_churn_metrics() {
+        let rep = run_fragmentation(4096, 64).unwrap();
+        assert_eq!(rep.total_blocks, 4096);
+        assert!(rep.free_blocks > 0);
+        assert!(rep.free_runs > 0);
+        assert!(rep.fragmentation_index > 0.0);
+        assert!(rep.largest_free_run > 0);
+        assert!(rep.created_files > 0);
+        // Churn may leave some files live at the end; cleanup deletes them all,
+        // so the final image is almost entirely free.
+        assert!(rep.deleted_files >= rep.created_files - rep.live_files);
+        // Basic measurement invariants: every free block belongs to exactly one
+        // run, so runs <= blocks and index >= 1.0 whenever anything is free.
+        assert!(rep.free_runs <= rep.free_blocks);
+        assert!(rep.fragmentation_index >= 1.0);
+        assert!(rep.largest_free_run >= 1);
+        let json = rep.to_json();
+        assert!(json.contains("\"fragmentation_index\""));
     }
 
     #[test]

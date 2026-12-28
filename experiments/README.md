@@ -23,6 +23,7 @@ python3 experiments/analyze.py
 | `bench-file-write32.json`, `bench-ext4-write32.json` | tmpfs file-backed write comparison (32 iterations) |
 | `bench-cache-compare.json` | LRU/FIFO/CLOCK × cold/warm read workload |
 | `bench-recovery.json` | Mount recovery timing for 20 pending journal transactions |
+| `bench-fragmentation.json` | Data-range free-space fragmentation after create/delete churn |
 
 Each report embeds environment and configuration metadata. See
 [`../docs/benchmarks.md`](../docs/benchmarks.md),

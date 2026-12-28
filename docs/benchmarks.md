@@ -123,6 +123,28 @@ noise. See [`cache-design.md`](cache-design.md) for the table and caveats.
 took **0.632 ms** (both clean). This is a controlled replay-time measurement
 on `MemDevice`, not a disk recovery benchmark.
 
+### Fragmentation
+
+`bench-fragmentation.json`: a create/delete churn workload (256 iterations,
+files of 1–256 blocks) on a 4096-block in-memory image. After churn, the block
+bitmap over the data range is walked to count free blocks and contiguous free
+runs.
+
+| Metric | Value |
+|--------|-------|
+| Free blocks | 261 |
+| Free runs | 4 |
+| Fragmentation index (blocks/run) | 65.25 |
+| Largest free run | 168 blocks |
+| Files created / deleted / live | 130 / 100 / 30 |
+
+The **fragmentation index** = free blocks / free runs. A freshly formatted
+image has one run (index = free block count). After churn the index drops to
+65.25, showing free space is split into scattered runs by live files. The
+fragmentation measurement is run with `strata-bench fragmentation` and is part
+of `tools/run-benchmarks.sh`. It is a structural measurement of the allocator,
+not a performance prediction.
+
 ## 6. Limitations and threats to validity
 
 - Single run per configuration (no confidence intervals); host scheduling
@@ -130,6 +152,6 @@ on `MemDevice`, not a disk recovery benchmark.
 - No comparison against an external filesystem baseline is claimed.
 - The `MemDevice` numbers exclude kernel I/O entirely; the `FileDevice`
   numbers conflate STRATA, the host filesystem and the drive.
-- Fragmentation is not directly measured: block allocation uses next-fit
-  first-zero-bit scan and v1 has no compaction or defragmentation tool;
-  space overhead is visible via `statfs` and the bitmap accounting in `inspect`.
+- Block allocation uses next-fit first-zero-bit scan; v1 has no compaction or
+  defragmentation tool. Space overhead is visible via `statfs` and the bitmap
+  accounting in `inspect`.

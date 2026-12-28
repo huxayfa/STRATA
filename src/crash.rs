@@ -71,8 +71,8 @@ use std::collections::HashSet;
 use crate::cache::CachePolicy;
 use crate::device::{Block, BlockDevice, DeviceCounters, FlushTag, MemDevice, BLOCK_SIZE};
 use crate::error::{Error, Result};
-use crate::format::{Layout, Superblock};
-use crate::fs::{Fs, MountOptions};
+use crate::format::{FormatOptions, Layout, Superblock};
+use crate::fs::{mkfs, Fs, MountOptions};
 use crate::fsck;
 use crate::inode::{self, Inode, INODES_PER_BLOCK, INODE_SIZE};
 use crate::journal;
@@ -966,6 +966,409 @@ pub fn run_double_crash(
 }
 
 // ---------------------------------------------------------------------------
+// Reproducible baseline image
+// ---------------------------------------------------------------------------
+
+/// Formatted in-memory baseline used by the crash, fault and workload harnesses
+/// (512 blocks, 48-block journal, 96 inodes, fixed UUID and timestamp).
+pub fn baseline_image() -> Result<MemDevice> {
+    let opts = FormatOptions {
+        total_blocks: 512,
+        journal_blocks: Some(48),
+        inode_count: Some(96),
+        label: "crash".into(),
+        uuid: [9; 16],
+        created_secs: 7,
+    };
+    let mut dev = MemDevice::new(opts.total_blocks)?;
+    mkfs(&mut dev, &opts)?;
+    Ok(dev)
+}
+
+// ---------------------------------------------------------------------------
+// Write/flush failure injection and delayed write-back
+// ---------------------------------------------------------------------------
+
+/// Fault configuration for [`FaultDevice`].
+#[derive(Clone, Debug, Default)]
+pub struct FaultConfig {
+    /// Inject one `Error::Io` failure at this 0-based write/flush op index.
+    pub fail_op: Option<usize>,
+    /// Capacity of the device's delayed write-back buffer, in blocks.
+    /// `0` means write-through (no delay). Reads see buffered writes first.
+    pub writeback_buffer: usize,
+}
+
+/// A deterministic block device that injects a single failed write/flush and/or
+/// delays write-back until a flush or buffer pressure.
+///
+/// Unlike the crash models (which drop/reorder writes *after* a crash), this
+/// device returns `Error::Io` to the running filesystem, exercising its
+/// pre-commit abort and post-commit `CommittedNotCheckpointed` paths.
+/// `op_index` counts only writes and flushes, matching [`RecordingDevice`].
+pub struct FaultDevice<D: BlockDevice> {
+    inner: D,
+    cfg: FaultConfig,
+    op_index: usize,
+    pending: Vec<(u64, Block)>,
+    faults_injected: usize,
+}
+
+impl<D: BlockDevice> FaultDevice<D> {
+    pub fn new(inner: D, cfg: FaultConfig) -> Self {
+        Self {
+            inner,
+            cfg,
+            op_index: 0,
+            pending: Vec::new(),
+            faults_injected: 0,
+        }
+    }
+
+    pub fn into_inner(self) -> D {
+        self.inner
+    }
+
+    pub fn faults_injected(&self) -> usize {
+        self.faults_injected
+    }
+
+    pub fn pending_writes(&self) -> usize {
+        self.pending.len()
+    }
+
+    fn next_op(&mut self, label: &str) -> Result<()> {
+        let idx = self.op_index;
+        self.op_index += 1;
+        if self.cfg.fail_op == Some(idx) {
+            self.faults_injected += 1;
+            return Err(Error::Io(format!("injected {label} failure at op {idx}")));
+        }
+        Ok(())
+    }
+
+    fn drain_pending(&mut self) -> Result<()> {
+        for (lba, data) in self.pending.drain(..) {
+            self.inner.write_block(lba, &data)?;
+        }
+        Ok(())
+    }
+}
+
+impl<D: BlockDevice> BlockDevice for FaultDevice<D> {
+    fn block_count(&self) -> u64 {
+        self.inner.block_count()
+    }
+
+    fn read_block(&mut self, lba: u64, buf: &mut Block) -> Result<()> {
+        self.inner.read_block(lba, buf)?;
+        // Serve the most recent buffered write for this LBA (write-back buffer
+        // is visible to reads, as on a real device with a write-back cache).
+        for (p_lba, data) in &self.pending {
+            if *p_lba == lba {
+                *buf = *data;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_block(&mut self, lba: u64, data: &Block) -> Result<()> {
+        self.next_op("write")?;
+        if self.cfg.writeback_buffer == 0 {
+            return self.inner.write_block(lba, data);
+        }
+        self.pending.push((lba, *data));
+        if self.pending.len() > self.cfg.writeback_buffer {
+            let (old_lba, old_data) = self.pending.remove(0);
+            self.inner.write_block(old_lba, &old_data)?;
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self, tag: FlushTag) -> Result<()> {
+        self.next_op("flush")?;
+        self.drain_pending()?;
+        self.inner.flush(tag)
+    }
+
+    fn counters(&self) -> DeviceCounters {
+        self.inner.counters()
+    }
+}
+
+/// Outcome of one injected write/flush failure.
+#[derive(Clone, Debug)]
+pub struct FaultOutcome {
+    pub op: usize,
+    pub kind: &'static str,
+    pub error: Option<String>,
+    /// Committed snapshot indices consistent with the injected failure.
+    /// A failed `flush(Commit)` is ambiguous: the commit record may have
+    /// reached the device before the barrier failed, so both the pre- and
+    /// post-transaction states are valid recoveries.
+    pub expected_snapshots: Vec<usize>,
+    /// Snapshot index actually observed after recovery (when passed).
+    pub observed_snapshot: Option<usize>,
+    pub passed: bool,
+    pub failure: Option<String>,
+}
+
+/// Aggregate result of injecting a failure into every write and flush of a
+/// workload, plus delayed write-back verification.
+#[derive(Clone, Debug, Default)]
+pub struct FaultMatrixReport {
+    pub workload: String,
+    pub ops: usize,
+    pub cases: usize,
+    pub passed: usize,
+    pub failed: usize,
+    pub pre_commit_aborts: usize,
+    pub post_commit_recoveries: usize,
+    pub delayed_writeback_passed: bool,
+    pub failures: Vec<FaultOutcome>,
+    pub sample: Vec<FaultOutcome>,
+}
+
+impl FaultMatrixReport {
+    pub fn ok(&self) -> bool {
+        self.failed == 0 && self.delayed_writeback_passed
+    }
+
+    pub fn to_json(&self) -> String {
+        let mut s = String::new();
+        s.push_str(&format!(
+            "{{\n  \"experiment\": \"fault_injection\", \"workload\": {}, \"ops\": {}, \"cases\": {}, \"passed\": {}, \"failed\": {}, \"pre_commit_aborts\": {}, \"post_commit_recoveries\": {}, \"delayed_writeback_passed\": {},\n",
+            crate::stats::json_str(&self.workload),
+            self.ops,
+            self.cases,
+            self.passed,
+            self.failed,
+            self.pre_commit_aborts,
+            self.post_commit_recoveries,
+            self.delayed_writeback_passed
+        ));
+        let items: Vec<String> = self
+            .sample
+            .iter()
+            .map(|o| {
+                let allowed = o
+                    .expected_snapshots
+                    .iter()
+                    .map(|k| k.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let observed = match o.observed_snapshot {
+                    Some(k) => k.to_string(),
+                    None => "null".into(),
+                };
+                let err = match &o.error {
+                    Some(e) => crate::stats::json_str(e),
+                    None => "null".into(),
+                };
+                let failure = match &o.failure {
+                    Some(f) => crate::stats::json_str(f),
+                    None => "null".into(),
+                };
+                format!(
+                    "{{\"op\": {}, \"kind\": {}, \"error\": {}, \"expected_snapshots\": [{}], \"observed_snapshot\": {}, \"passed\": {}, \"failure\": {}}}",
+                    o.op,
+                    crate::stats::json_str(o.kind),
+                    err,
+                    allowed,
+                    observed,
+                    o.passed,
+                    failure
+                )
+            })
+            .collect();
+        s.push_str(&format!(
+            "  \"sample_outcomes\": [{}]\n}}\n",
+            items.join(", ")
+        ));
+        s
+    }
+}
+
+/// Inject an `Error::Io` failure at every write and flush op of `workload`,
+/// recover after each failure, and verify that the recovered state equals the
+/// exact committed prefix determined by the failing op's transaction phase.
+/// Also verifies byte-identical results under delayed device write-back.
+pub fn run_fault_matrix(
+    base: MemDevice,
+    workload: crate::workload::Workload,
+) -> Result<FaultMatrixReport> {
+    let run = run_workload(base.clone(), workload)?;
+    let ann = run.annotations();
+    let layout = read_layout(&mut base.clone())?;
+    let mut rep = FaultMatrixReport {
+        workload: workload.name().into(),
+        ops: run.ops.len(),
+        cases: run.ops.len(),
+        ..FaultMatrixReport::default()
+    };
+    let opts = MountOptions {
+        cache_blocks: 64,
+        cache_policy: CachePolicy::Lru,
+        replay: true,
+        clock: crate::fs::Clock::Fixed(1000),
+    };
+    let last_reset = run
+        .ops
+        .iter()
+        .rposition(|o| matches!(o.kind, OpKind::Flush(FlushTag::JournalReset)))
+        .unwrap_or(0);
+    for i in 0..run.ops.len() {
+        let a = ann[i];
+        let is_unmount_barrier = i > last_reset;
+        let is_commit_flush = matches!(&run.ops[i].kind, OpKind::Flush(FlushTag::Commit));
+        let allowed: Vec<usize> = if is_unmount_barrier {
+            vec![run.txns]
+        } else if is_commit_flush {
+            // Failed commit barrier: the commit record may or may not have
+            // reached durable storage before the flush failed.
+            vec![a.txn - 1, a.txn]
+        } else if matches!(a.phase, Phase::Checkpoint | Phase::Reset) {
+            vec![a.txn]
+        } else {
+            vec![a.txn - 1]
+        };
+        let kind = match &run.ops[i].kind {
+            OpKind::Write { .. } => "write",
+            OpKind::Flush(_) => "flush",
+        };
+        let faults = RecordingDevice::new(FaultDevice::new(
+            base.clone(),
+            FaultConfig {
+                fail_op: Some(i),
+                writeback_buffer: 0,
+            },
+        ));
+        let mut outcome = FaultOutcome {
+            op: i,
+            kind,
+            error: None,
+            expected_snapshots: allowed.clone(),
+            observed_snapshot: None,
+            passed: true,
+            failure: None,
+        };
+        let result = (|| -> Result<usize> {
+            let mut fs = Fs::open(faults, opts.clone())?;
+            let err = if is_unmount_barrier {
+                workload.run(&mut fs)?;
+                fs.try_unmount().err()
+            } else {
+                match workload.run(&mut fs) {
+                    Ok(()) => {
+                        return Err(Error::Corrupt(format!(
+                            "workload succeeded despite injected fault at op {i}"
+                        )))
+                    }
+                    Err(e) => {
+                        fs.try_unmount().ok();
+                        Some(e)
+                    }
+                }
+            };
+            let err = err.ok_or_else(|| {
+                Error::Corrupt(format!("injected fault at op {i} did not surface an error"))
+            })?;
+            outcome.error = Some(err.to_string());
+            let faulty = fs.into_device();
+            if faulty.inner().faults_injected() != 1 {
+                return Err(Error::Corrupt("injected fault was not triggered".into()));
+            }
+            let mut recovered =
+                Fs::open(faulty.into_inner().into_inner(), opts.clone())?.unmount()?;
+            let report = fsck::fsck(&mut recovered)?;
+            if !report.ok() {
+                return Err(Error::Corrupt(format!(
+                    "fsck after fault: {}",
+                    report.summary()
+                )));
+            }
+            let mut last_err = String::new();
+            for &k in &allowed {
+                let mut tainted = tainted_blocks(&run.ops, &ann, &CrashModel::Prefix { cut: i }, k);
+                // An aborted transaction's data-phase writes are not journaled
+                // and may still reach home blocks (in-place overwrite or later
+                // cache flush); allow them only for the pre-transaction state.
+                if !is_unmount_barrier && k == a.txn - 1 {
+                    for (j, op) in run.ops.iter().enumerate() {
+                        if ann[j].phase == Phase::Data && ann[j].txn == a.txn {
+                            if let OpKind::Write { lba, .. } = &op.kind {
+                                tainted.insert(*lba);
+                            }
+                        }
+                    }
+                }
+                let mut snap = run.snapshots[k].clone();
+                match compare_snapshot(&mut snap, &mut recovered, &tainted, &layout) {
+                    Ok(()) => return Ok(k),
+                    Err(msg) => last_err = msg,
+                }
+            }
+            Err(Error::Corrupt(format!(
+                "recovered state matched none of {allowed:?}: {last_err}"
+            )))
+        })();
+        match result {
+            Ok(observed) => {
+                rep.passed += 1;
+                outcome.observed_snapshot = Some(observed);
+                if observed == run.txns {
+                    rep.post_commit_recoveries += 1;
+                } else {
+                    rep.pre_commit_aborts += 1;
+                }
+            }
+            Err(e) => {
+                rep.failed += 1;
+                outcome.passed = false;
+                outcome.failure = Some(e.to_string());
+                if rep.failures.len() < 50 {
+                    rep.failures.push(outcome.clone());
+                }
+            }
+        }
+        if rep.sample.len() < 24 {
+            rep.sample.push(outcome);
+        }
+    }
+
+    // Delayed write-back: reads must see buffered writes and flushes must
+    // eventually make every block durable, yielding the identical clean image.
+    let delayed = FaultDevice::new(
+        base.clone(),
+        FaultConfig {
+            fail_op: None,
+            writeback_buffer: 3,
+        },
+    );
+    let delayed_result = (|| -> Result<()> {
+        let mut fs = Fs::open(delayed, opts.clone())?;
+        workload.run(&mut fs)?;
+        let dev = fs.unmount()?;
+        let mut img = dev.into_inner();
+        let report = fsck::fsck(&mut img)?;
+        if !report.ok() {
+            return Err(Error::Corrupt(format!(
+                "delayed writeback fsck: {}",
+                report.summary()
+            )));
+        }
+        if img.as_bytes() != run.snapshots[run.txns].as_bytes() {
+            return Err(Error::Corrupt(
+                "delayed writeback image differs from clean run".into(),
+            ));
+        }
+        Ok(())
+    })();
+    rep.delayed_writeback_passed = delayed_result.is_ok();
+    Ok(rep)
+}
+
+// ---------------------------------------------------------------------------
 // Matrix generation and reporting
 // ---------------------------------------------------------------------------
 
@@ -1125,22 +1528,9 @@ pub fn run_matrix(run: &CleanRun, models: &[CrashModel]) -> MatrixReport {
 mod tests {
     use super::*;
     use crate::format::{plan_superblock, FormatOptions};
-    use crate::fs::mkfs;
-
-    const TOTAL: u64 = 512;
 
     fn baseline() -> MemDevice {
-        let opts = FormatOptions {
-            total_blocks: TOTAL,
-            journal_blocks: Some(48),
-            inode_count: Some(96),
-            label: "crash".into(),
-            uuid: [9; 16],
-            created_secs: 7,
-        };
-        let mut dev = MemDevice::new(TOTAL).unwrap();
-        mkfs(&mut dev, &opts).unwrap();
-        dev
+        baseline_image().unwrap()
     }
 
     fn smoke_job(fs: &mut Fs<RecordingDevice<MemDevice>>) -> Result<()> {
@@ -1626,5 +2016,73 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn fault_device_injects_write_and_flush_errors_and_delays_writeback() {
+        let mut dev = FaultDevice::new(
+            MemDevice::new(8).unwrap(),
+            FaultConfig {
+                fail_op: Some(1),
+                writeback_buffer: 0,
+            },
+        );
+        let a = [0x11u8; BLOCK_SIZE];
+        let b = [0x22u8; BLOCK_SIZE];
+        dev.write_block(2, &a).unwrap();
+        assert!(matches!(dev.write_block(3, &b), Err(Error::Io(_))));
+        assert_eq!(dev.faults_injected(), 1);
+        let mut inner = dev.into_inner();
+        let mut r = [0u8; BLOCK_SIZE];
+        inner.read_block(2, &mut r).unwrap();
+        assert_eq!(r, a);
+        inner.read_block(3, &mut r).unwrap();
+        assert_eq!(r, [0u8; BLOCK_SIZE]);
+
+        // Delayed write-back buffer: reads see buffered writes; flush persists.
+        let mut d = FaultDevice::new(
+            MemDevice::new(8).unwrap(),
+            FaultConfig {
+                fail_op: None,
+                writeback_buffer: 2,
+            },
+        );
+        d.write_block(1, &a).unwrap();
+        d.write_block(1, &b).unwrap();
+        assert_eq!(d.pending_writes(), 2);
+        d.read_block(1, &mut r).unwrap();
+        assert_eq!(r, b);
+        d.flush(FlushTag::Data).unwrap();
+        assert_eq!(d.pending_writes(), 0);
+        let mut inner = d.into_inner();
+        inner.read_block(1, &mut r).unwrap();
+        assert_eq!(r, b);
+        let mut r2 = [0u8; BLOCK_SIZE];
+        inner.read_block(2, &mut r2).unwrap();
+        assert_eq!(r2, [0u8; BLOCK_SIZE]);
+    }
+
+    #[test]
+    fn full_fault_injection_matrix_for_smoke_workload() {
+        use crate::workload::Workload;
+        let rep = run_fault_matrix(baseline(), Workload::Smoke).unwrap();
+        assert_eq!(rep.cases, rep.ops);
+        assert_eq!(rep.passed + rep.failed, rep.cases);
+        assert!(rep.pre_commit_aborts > 0);
+        assert!(rep.post_commit_recoveries > 0);
+        assert!(rep.delayed_writeback_passed);
+        if !rep.ok() {
+            let first = &rep.failures[0];
+            panic!(
+                "fault matrix failed {}/{}: op {} ({}) expected {:?} -> {:?}",
+                rep.failed,
+                rep.cases,
+                first.op,
+                first.kind,
+                first.expected_snapshots,
+                first.failure
+            );
+        }
+        assert!(rep.to_json().contains("\"delayed_writeback_passed\": true"));
     }
 }

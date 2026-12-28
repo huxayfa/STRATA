@@ -13,5 +13,7 @@ IMG="${STRATA_BENCH_IMAGE:-/tmp/opencode/strata-bench-suite.img}"
   --out experiments/results/bench-recovery.json
 "$BIN" suite --target "file:$IMG" --iterations 64 --total-blocks 4096 \
   --out experiments/results/bench-file-suite.json
+"$BIN" fragmentation --total-blocks 4096 --iterations 256 \
+  --out experiments/results/bench-fragmentation.json
 rm -f "$IMG"
 python3 experiments/analyze.py

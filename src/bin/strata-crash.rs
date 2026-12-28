@@ -7,12 +7,11 @@ use std::path::Path;
 
 use strata::cli::{self, Args};
 use strata::crash::{
-    matrix_models, run_double_crash, run_matrix, run_workload, CrashOutcome, MatrixReport,
+    baseline_image, matrix_models, run_double_crash, run_fault_matrix, run_matrix, run_workload,
+    CrashOutcome, MatrixReport,
 };
 use strata::device::MemDevice;
 use strata::error::{Error, Result};
-use strata::format::FormatOptions;
-use strata::fs::mkfs;
 use strata::stats::json_str;
 use strata::workload::Workload;
 
@@ -41,6 +40,7 @@ Commands:
     --out PATH                     write JSON report to PATH
     --json                         print JSON report to stdout
   double-crash [--workload NAME]   crash, recover, continue, crash again, recover
+  faults [--workload NAME|all]    inject a write/flush failure at every op
     --cut1 N                       first crash op cut (default 0)
     --cut2 N                       second crash op cut (default 0)
     --out PATH                     write JSON report to PATH
@@ -53,17 +53,7 @@ Exit codes: 0 all cases passed, 1 CLI/I/O error, 2 one or more crash cases faile
 ";
 
 fn baseline() -> Result<MemDevice> {
-    let opts = FormatOptions {
-        total_blocks: 512,
-        journal_blocks: Some(48),
-        inode_count: Some(96),
-        label: "crash".into(),
-        uuid: [9; 16],
-        created_secs: 7,
-    };
-    let mut dev = MemDevice::new(opts.total_blocks)?;
-    mkfs(&mut dev, &opts)?;
-    Ok(dev)
+    strata::crash::baseline_image()
 }
 
 fn parse_workload(a: &Args) -> Result<Workload> {
@@ -136,6 +126,7 @@ fn run() -> Result<i32> {
         }
         "run" => cmd_run(&a),
         "double-crash" => cmd_double(&a),
+        "faults" => cmd_faults(&a),
         other => Err(Error::InvalidArgument(format!(
             "unknown command {other:?}; use --help"
         ))),
@@ -218,6 +209,63 @@ fn cmd_double(a: &Args) -> Result<i32> {
         }
     }
     if outcome.ok() {
+        Ok(0)
+    } else {
+        Ok(2)
+    }
+}
+
+fn cmd_faults(a: &Args) -> Result<i32> {
+    let workloads: Vec<Workload> = match a.flag("workload") {
+        None | Some("all") => Workload::ALL.to_vec(),
+        Some(s) => vec![Workload::parse(s).ok_or_else(|| {
+            Error::InvalidArgument(format!("unknown workload {s:?}; use 'list'"))
+        })?],
+    };
+    let mut all_ok = true;
+    let mut total = 0usize;
+    let mut items = Vec::new();
+    for w in workloads {
+        let rep = run_fault_matrix(baseline_image()?, w)?;
+        total += rep.cases;
+        if !rep.ok() {
+            all_ok = false;
+        }
+        if !a.has("json") {
+            println!(
+                "faults {:<10} ops={:<4} passed={:<4} failed={:<3} aborts={:<3} post_commit={:<3} delayed_writeback={}",
+                w.name(),
+                rep.ops,
+                rep.passed,
+                rep.failed,
+                rep.pre_commit_aborts,
+                rep.post_commit_recoveries,
+                rep.delayed_writeback_passed
+            );
+            for f in rep.failures.iter().take(5) {
+                println!(
+                    "  FAIL op {} ({}): {:?} -> {:?}",
+                    f.op, f.kind, f.expected_snapshots, f.failure
+                );
+            }
+        }
+        items.push(rep.to_json().trim_end().to_string());
+    }
+    if a.has("json") {
+        let arr = format!("[\n{}\n]\n", items.join(",\n"));
+        if let Some(path) = a.flag("out") {
+            write_out(path, &arr)?;
+        }
+        print!("{arr}");
+    } else if let Some(path) = a.flag("out") {
+        let arr = format!("[\n{}\n]\n", items.join(",\n"));
+        write_out(path, &arr)?;
+        println!("wrote {} fault reports to {path}", items.len());
+        println!("TOTAL: {total} injected fault case(s), ok={all_ok}");
+    } else {
+        println!("TOTAL: {total} injected fault case(s), ok={all_ok}");
+    }
+    if all_ok {
         Ok(0)
     } else {
         Ok(2)

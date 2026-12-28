@@ -1,0 +1,3 @@
+{
+  "experiment": "fragmentation", "total_blocks": 4096, "data_start": 292, "data_end": 4095, "free_blocks": 261, "free_runs": 4, "fragmentation_index": 65.250000, "largest_free_run": 168, "live_files": 30, "created_files": 130, "deleted_files": 100
+}

@@ -1633,7 +1633,10 @@ impl<D: BlockDevice> Fs<D> {
 
     /// Clean unmount: finish any pending checkpoint, flush the cache and
     /// device with the `Unmount` barrier, and return the device.
-    pub fn unmount(mut self) -> Result<D> {
+    /// Flush dirty data and verify clean journal state without consuming `self`.
+    /// On error the device is still available through [`Fs::into_device`], which
+    /// fault-injection harnesses use to test unmount barrier failures.
+    pub fn try_unmount(&mut self) -> Result<()> {
         self.retry_pending()?;
         if self.pending.is_some() {
             return Err(Error::CommittedNotCheckpointed(
@@ -1642,7 +1645,7 @@ impl<D: BlockDevice> Fs<D> {
         }
         self.cache.flush_dirty(FlushTag::Unmount)?;
         // Between transactions the journal is clean (seq_start == last + 1 and
-        // log_start == 1). Verify the in-memory state agrees before returning.
+        // log_start == LOG_START_DEFAULT). Verify the in-memory state agrees.
         if self.journal.log_start != journal::LOG_START_DEFAULT
             || self.journal.seq_start != self.journal.last_committed_seq.saturating_add(1)
         {
@@ -1650,6 +1653,17 @@ impl<D: BlockDevice> Fs<D> {
                 "journal metadata is not clean at unmount".into(),
             ));
         }
+        Ok(())
+    }
+
+    /// Consume the filesystem and return the underlying device **without**
+    /// flushing. Call [`Fs::try_unmount`] or [`Fs::sync`] first for durability.
+    pub fn into_device(self) -> D {
+        self.cache.into_device()
+    }
+
+    pub fn unmount(mut self) -> Result<D> {
+        self.try_unmount()?;
         Ok(self.cache.into_device())
     }
 }

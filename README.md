@@ -1,5 +1,9 @@
 # STRATA
 
+[![CI](https://github.com/huxayfa/STRATA/actions/workflows/ci.yml/badge.svg)](https://github.com/huxayfa/STRATA/actions)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Rust 1.74+](https://img.shields.io/badge/rust-1.74%2B-orange.svg)](https://rust-lang.org)
+
 **An experimental transactional filesystem and storage engine focused on metadata integrity, crash consistency, and observable I/O behavior.**
 
 STRATA is a userspace research filesystem written in Rust against an explicit block-device interface. It journals metadata with a physical redo journal (`data=ordered`), checksums every metadata structure, injects deterministic crashes at every recorded I/O operation, and ships a read-only consistency checker plus reproducible benchmarks. It has **zero runtime dependencies** and `#![forbid(unsafe_code)]`.
@@ -145,6 +149,15 @@ Raw JSON and `experiments/analyze.py` are under [`experiments/`](experiments/); 
 | read_seq_4k | 1024 | 17.9 | 31.4 | 52160.8 | 0.8563 |
 
 `write_seq_4k` showed ~11× write amplification (11,240 block writes for 4 MiB payload) from metadata journaling, checkpointing and 4 flushes per transaction. On a disposable ext4 image with real `fsync`, the same workload's p50 varied between 0.44 ms and 83.0 ms across two runs — dominated by host storage state, **not** a physical-device or external-filesystem comparison. Recovery of 20 pending journal transactions on `MemDevice` took 4.569 ms (`fsck` 0.632 ms). Single-run measurements; tail percentiles carry host scheduling noise.
+
+### Verified results
+
+Full numbers, raw JSON, and methodology are in [`experiments/results/`](experiments/results/) and [`docs/release-report.md`](docs/release-report.md).
+
+- **Crash consistency:** 12,690 deterministic crash cases across 5 workloads + 1,510 write/flush fault-injection cases, all passing recovery → fsck → exact snapshot comparison. Repeated-crash continuation also passes.
+- **Malformed-image fuzzing:** deterministic seeded mutation campaigns (120 cases/seed) — every campaign finds structural corruption and rejects invalid images at mount; no panics, no overflow.
+- **Differential testing:** real `Fs` vs an independent `BTreeMap` reference model over 250-op deterministic streams (5 seeds) — all operations match, final images pass `fsck`.
+- **Tests:** 133 passing (127 unit + 6 integration), `clippy -D warnings` and `fmt --check` clean.
 
 ## Limitations and non-goals
 

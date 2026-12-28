@@ -41,6 +41,7 @@ Commands:
   suite [--target mem]          run all eight workloads with the given options
     --out PATH                  write JSON array of reports
   cache-compare                 read_rand_4k across lru/fifo/clock x cold/warm
+  fragmentation                 measure data-range free-space fragmentation after churn
     --out PATH                  write JSON array of reports
   recovery                      time mount recovery of pending journal txns
     --total-blocks N --journal-blocks N --pending-txns N (default 4)
@@ -133,6 +134,7 @@ fn run() -> Result<()> {
         "suite" => cmd_suite(&a),
         "cache-compare" => cmd_cache_compare(&a),
         "recovery" => cmd_recovery(&a),
+        "fragmentation" => cmd_fragmentation(&a),
         other => Err(Error::InvalidArgument(format!(
             "unknown command {other:?}; use --help"
         ))),
@@ -278,6 +280,34 @@ fn cmd_recovery(a: &Args) -> Result<()> {
     } else {
         print!("{}", rep.to_text());
         let _ = BenchEnvironment::collect();
+        if let Some(path) = a.flag("out") {
+            println!("wrote JSON report to {path}");
+        }
+    }
+    Ok(())
+}
+
+fn cmd_fragmentation(a: &Args) -> Result<()> {
+    let total_blocks = a.u64("total-blocks")?.unwrap_or(4096);
+    let iterations = a.usize("iterations")?.unwrap_or(64) as u64;
+    let rep = bench::run_fragmentation(total_blocks, iterations)?;
+    let json = rep.to_json();
+    if let Some(path) = a.flag("out") {
+        write_out(path, &json)?;
+    }
+    if a.has("json") {
+        print!("{json}");
+    } else {
+        println!(
+            "fragmentation: free_blocks={} free_runs={} index={:.2} largest_run={} live={} created={} deleted={}",
+            rep.free_blocks,
+            rep.free_runs,
+            rep.fragmentation_index,
+            rep.largest_free_run,
+            rep.live_files,
+            rep.created_files,
+            rep.deleted_files
+        );
         if let Some(path) = a.flag("out") {
             println!("wrote JSON report to {path}");
         }
