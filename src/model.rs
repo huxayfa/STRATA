@@ -35,7 +35,11 @@ impl ReferenceFs {
 
     /// STRATA paths always start with `/`; canonical root is stored as `""`.
     fn norm(path: &str) -> &str {
-        if path == "/" { "" } else { path }
+        if path == "/" {
+            ""
+        } else {
+            path
+        }
     }
 
     fn parent_and_name(path: &str) -> Result<(String, String)> {
@@ -54,7 +58,11 @@ impl ReferenceFs {
         if name.len() > 255 {
             return Err(Error::NameTooLong);
         }
-        let parent = if p.is_empty() { String::new() } else { format!("/{p}") };
+        let parent = if p.is_empty() {
+            String::new()
+        } else {
+            format!("/{p}")
+        };
         Ok((parent, name.to_string()))
     }
 
@@ -72,7 +80,10 @@ impl ReferenceFs {
 
     fn file_id(&self, path: &str) -> Result<u64> {
         let (parent, name) = Self::parent_and_name(path)?;
-        self.entries.get(&(parent, name)).copied().ok_or(Error::NotFound)
+        self.entries
+            .get(&(parent, name))
+            .copied()
+            .ok_or(Error::NotFound)
     }
 
     fn name_exists(&self, parent: &str, name: &str) -> bool {
@@ -266,8 +277,7 @@ impl ReferenceFs {
     pub fn readdir_names(&self, path: &str) -> Result<BTreeSet<String>> {
         let path = Self::norm(path);
         if self.is_dir(path) {
-            let mut names: BTreeSet<String> =
-                self.children(path).map(str::to_string).collect();
+            let mut names: BTreeSet<String> = self.children(path).map(str::to_string).collect();
             names.insert(".".into());
             names.insert("..".into());
             return Ok(names);

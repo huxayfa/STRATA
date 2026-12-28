@@ -133,14 +133,22 @@ fn choose_path(rng: &mut SplitMix64, files: &[String], dirs: &[String], names: &
         0..=4 if !files.is_empty() => files[rng.below(files.len() as u64) as usize].clone(),
         5..=6 if !dirs.is_empty() => {
             let d = &dirs[rng.below(dirs.len() as u64) as usize];
-            if d.is_empty() { "/".to_string() } else { d.clone() }
+            if d.is_empty() {
+                "/".to_string()
+            } else {
+                d.clone()
+            }
         }
         7 => {
             let parent = if dirs.is_empty() {
                 "/".to_string()
             } else {
                 let d = &dirs[rng.below(dirs.len() as u64) as usize];
-                if d.is_empty() { "/".to_string() } else { d.clone() }
+                if d.is_empty() {
+                    "/".to_string()
+                } else {
+                    d.clone()
+                }
             };
             let name = names[rng.below(names.len() as u64) as usize];
             if parent == "/" {
@@ -175,9 +183,9 @@ fn apply_model(model: &mut ReferenceFs, op: Op, a: &str, b: Option<(&str, u64, u
         Op::Readdir => model.readdir_names(a).map(Outcome::Names),
         // Directory byte size depends on linear-directory block packing,
         // which the reference model does not simulate; check that it is > 0.
-        Op::Stat => model.stat(a).map(|(d, s, n)| {
-            Outcome::Stat(d, if d { 0 } else { s }, n)
-        }),
+        Op::Stat => model
+            .stat(a)
+            .map(|(d, s, n)| Outcome::Stat(d, if d { 0 } else { s }, n)),
     };
     r.unwrap_or_else(|e| Outcome::Err(err_kind(&e)))
 }
@@ -206,12 +214,10 @@ fn apply_fs(fs: &mut Fs<MemDevice>, op: Op, a: &str, b: Option<(&str, u64, usize
         Op::Readdir => fs
             .readdir_path(a)
             .map(|v| Outcome::Names(v.into_iter().map(|e| e.name).collect())),
-        Op::Stat => fs
-            .stat(a)
-            .map(|s| {
-                let is_dir = s.itype == crate::inode::TYPE_DIR;
-                Outcome::Stat(is_dir, if is_dir { 0 } else { s.size }, s.nlink)
-            }),
+        Op::Stat => fs.stat(a).map(|s| {
+            let is_dir = s.itype == crate::inode::TYPE_DIR;
+            Outcome::Stat(is_dir, if is_dir { 0 } else { s.size }, s.nlink)
+        }),
     };
     r.unwrap_or_else(|e| Outcome::Err(err_kind(&e)))
 }
@@ -311,8 +317,7 @@ pub fn run_differential(cfg: &DifferentialConfig) -> Result<DifferentialReport> 
                 };
                 let got: BTreeSet<String> =
                     fs.readdir_path(&p)?.into_iter().map(|e| e.name).collect();
-                let mut want: BTreeSet<String> =
-                    model.children(&dir).map(str::to_string).collect();
+                let mut want: BTreeSet<String> = model.children(&dir).map(str::to_string).collect();
                 want.insert(".".into());
                 want.insert("..".into());
                 if got != want {
